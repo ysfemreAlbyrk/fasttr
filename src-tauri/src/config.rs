@@ -1,10 +1,7 @@
 //! Persistent settings — JSON in %APPDATA%\fasttr\config.json.
-
 use std::fs;
 use std::path::PathBuf;
-
 use serde::{Deserialize, Serialize};
-
 /// Per-app overrides — matched by substring against the foreground exe name.
 /// Empty strings mean "no override, use the global setting".
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -15,7 +12,6 @@ pub struct AppProfile {
     #[serde(default)]
     pub isolation_engine: String,
 }
-
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct DictEntry {
     /// "hotword" (decoder biasing) | "replace" (post-processing)
@@ -27,9 +23,7 @@ pub struct DictEntry {
     #[serde(default)]
     pub app: String,
 }
-
 use crate::hotkey::HotkeyBinding;
-
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(default)]
 pub struct AppConfig {
@@ -69,7 +63,6 @@ pub struct AppConfig {
     /// Per-app override profiles.
     pub app_profiles: Vec<AppProfile>,
 }
-
 impl Default for AppConfig {
     fn default() -> Self {
         Self {
@@ -92,7 +85,6 @@ impl Default for AppConfig {
         }
     }
 }
-
 impl AppConfig {
     pub fn binding(&self) -> HotkeyBinding {
         HotkeyBinding {
@@ -100,26 +92,12 @@ impl AppConfig {
             modifiers: self.hotkey_modifiers.clone(),
         }
     }
-
     pub fn config_dir() -> PathBuf {
-        let base = std::env::var("APPDATA")
-            .map(PathBuf::from)
-            .unwrap_or_else(|_| PathBuf::from("."));
-        let dir = base.join("fasttr");
-        // Migration: pre-rename installs stored state under %APPDATA%/fastt.
-        if !dir.exists() {
-            let legacy = base.join("fastt");
-            if legacy.exists() {
-                let _ = fs::rename(&legacy, &dir);
-            }
-        }
-        dir
+        crate::platform::config_dir()
     }
-
     pub fn path() -> PathBuf {
         Self::config_dir().join("config.json")
     }
-
     pub fn load() -> Self {
         let path = Self::path();
         match fs::read_to_string(&path) {
@@ -139,7 +117,6 @@ impl AppConfig {
             Err(_) => Self::default(),
         }
     }
-
     pub fn save(&self) {
         let dir = Self::config_dir();
         let _ = fs::create_dir_all(&dir);

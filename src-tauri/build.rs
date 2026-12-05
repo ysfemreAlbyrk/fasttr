@@ -5,38 +5,53 @@ use std::path::{Path, PathBuf};
 fn main() {
     let manifest_dir = PathBuf::from(env::var("CARGO_MANIFEST_DIR").unwrap());
     let project_root = manifest_dir.parent().unwrap().to_path_buf();
+    let target_os = env::var("CARGO_CFG_TARGET_OS").unwrap_or_default();
 
     generate_icons(&manifest_dir);
-    link_sherpa(&project_root);
-    copy_dlls_next_to_exe(&project_root);
+    match target_os.as_str() {
+        "windows" => {
+            link_sherpa(&project_root, "sherpa-onnx-c-api.lib");
+            copy_runtime_libs_next_to_exe(&project_root, "dll");
+        }
+        "macos" => {
+            link_sherpa(&project_root, "libsherpa-onnx-c-api.dylib");
+            copy_runtime_libs_next_to_exe(&project_root, "dylib");
+            // sherpa dylibs resolve their deps relative to the exe.
+            println!("cargo:rustc-link-arg=-Wl,-rpath,@executable_path");
+        }
+        _ => {}
+    }
 
     tauri_build::build();
 }
 
-/// Link against the prebuilt sherpa-onnx-c-api import library.
-fn link_sherpa(project_root: &Path) {
-    let lib_dir = sherpa_lib_dir(project_root);
+/// Link against the prebuilt sherpa-onnx-c-api library for the target.
+fn link_sherpa(project_root: &Path, lib_name: &str) {
+    let lib_dir = sherpa_lib_dir(project_root, lib_name);
+    // `#[link]` in sherpa.rs emits the link-lib directive; only the
+    // search path differs per platform.
     println!("cargo:rustc-link-search=native={}", lib_dir.display());
     println!("cargo:rerun-if-changed={}", lib_dir.display());
 }
 
-fn sherpa_lib_dir(project_root: &Path) -> PathBuf {
-    // deps/sherpa-onnx-<ver>-win-x64-shared-MD-Release-lib/lib
+fn sherpa_lib_dir(project_root: &Path, lib_name: &str) -> PathBuf {
+    // deps/sherpa-onnx-<ver>-<platform>-shared-Release-lib/lib
     let deps = project_root.join("deps");
     for entry in fs::read_dir(&deps).expect("deps dir missing") {
         let entry = entry.unwrap();
         let candidate = entry.path().join("lib");
-        if candidate.join("sherpa-onnx-c-api.lib").exists() {
+        if candidate.join(lib_name).exists() {
             return candidate;
         }
     }
-    panic!("sherpa-onnx-c-api.lib not found under deps/");
+    panic!("{} not found under deps/", lib_name);
 }
 
-/// Copy runtime DLLs next to the final executable so load-time linking works.
-/// OUT_DIR looks like target/<profile>/build/fasttr-<hash>/out — the exe lands
-/// in target/<profile>, three levels up from `out`.
-fn copy_dlls_next_to_exe(project_root: &Path) {
+/// Copy runtime libraries next to the final executable so load-time
+/// linking works. OUT_DIR looks like
+/// target/<profile>/build/fasttr-<hash>/out — the exe lands in
+/// target/<profile>, three levels up from `out`.
+fn copy_runtime_libs_next_to_exe(project_root: &Path, ext: &str) {
     let out_dir = PathBuf::from(env::var("OUT_DIR").unwrap());
     let target_profile_dir = match out_dir.ancestors().nth(3) {
         Some(p) => p.to_path_buf(),
@@ -45,10 +60,17 @@ fn copy_dlls_next_to_exe(project_root: &Path) {
     if !target_profile_dir.join("build").exists() {
         return;
     }
-    let lib_dir = sherpa_lib_dir(project_root);
+    let lib_dir = sherpa_lib_dir(
+        project_root,
+        match ext {
+            "dll" => "sherpa-onnx-c-api.lib",
+            "dylib" => "libsherpa-onnx-c-api.dylib",
+            _ => "libsherpa-onnx-c-api.so",
+        },
+    );
     for entry in fs::read_dir(&lib_dir).unwrap() {
         let path = entry.unwrap().path();
-        if path.extension().is_some_and(|e| e == "dll") {
+        if path.extension().is_some_and(|e| e == ext) {
             let dest = target_profile_dir.join(path.file_name().unwrap());
             // Copy when missing or newer source — cheap enough either way.
             let _ = fs::copy(&path, &dest);
@@ -96,6 +118,21 @@ fn generate_icons(manifest_dir: &Path) {
     let small = render_logo(64);
     let small_png = encode_png(64, 64, &small);
     fs::write(icons_dir.join("tray.png"), &small_png).unwrap();
+
+    // ICNS for the macOS bundle: magic + big-endian length + PNG entries.
+    // ic07 = 128px, ic08 = 256px.
+    let mid = render_logo(128);
+    let mid_png = encode_png(128, 128, &mid);
+    let mut icns = Vec::new();
+    let total = 8 + (8 + mid_png.len()) + (8 + png_bytes.len());
+    icns.extend_from_slice(b"icns");
+    icns.extend_from_slice(&(total as u32).to_be_bytes());
+    for (tag, data) in [("ic07", &mid_png), ("ic08", &png_bytes)] {
+        icns.extend_from_slice(tag.as_bytes());
+        icns.extend_from_slice(&((8 + data.len()) as u32).to_be_bytes());
+        icns.extend_from_slice(data);
+    }
+    fs::write(icons_dir.join("icon.icns"), &icns).unwrap();
 
     println!("cargo:rerun-if-changed=build.rs");
 }

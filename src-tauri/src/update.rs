@@ -5,14 +5,11 @@
 //! like setup/nsis/msi, then any .exe). `apply()` downloads the asset to
 //! %TEMP% with `fasttr://update-dl` progress events, launches it, and the
 //! caller exits the app. Without an asset the release page opens instead.
-
 use serde::Serialize;
 use std::fs;
 use std::path::PathBuf;
 use std::process::Command;
-
 pub const REPO: &str = "ysfemreAlbyrk/fasttr";
-
 #[derive(Serialize, Clone)]
 pub struct UpdateInfo {
     pub current: String,
@@ -24,7 +21,6 @@ pub struct UpdateInfo {
     pub notes: String,
     pub error: Option<String>,
 }
-
 fn empty_info(err: Option<String>) -> UpdateInfo {
     UpdateInfo {
         current: env!("CARGO_PKG_VERSION").to_string(),
@@ -37,7 +33,6 @@ fn empty_info(err: Option<String>) -> UpdateInfo {
         error: err,
     }
 }
-
 /// Parse "v1.2.3" / "1.2.3-beta" into a comparable tuple.
 fn semver(v: &str) -> Option<(u64, u64, u64)> {
     let core = v.trim().trim_start_matches(['v', 'V']);
@@ -49,10 +44,9 @@ fn semver(v: &str) -> Option<(u64, u64, u64)> {
         parts.next().flatten().unwrap_or(0),
     ))
 }
-
 pub fn check() -> UpdateInfo {
     let api = format!("https://api.github.com/repos/{REPO}/releases/latest");
-    let out = Command::new("curl.exe")
+    let out = Command::new(crate::platform::curl_cmd())
         .args(["-s", "-H", "Accept: application/vnd.github+json", &api])
         .output();
     let Ok(out) = out else {
@@ -77,7 +71,6 @@ pub fn check() -> UpdateInfo {
             msg.to_string()
         }));
     };
-
     let mut info = empty_info(None);
     info.latest = tag.to_string();
     info.url = json
@@ -90,7 +83,6 @@ pub fn check() -> UpdateInfo {
         .and_then(|b| b.as_str())
         .map(|b| b.chars().take(600).collect())
         .unwrap_or_default();
-
     // Prefer an installer-looking asset, fall back to any .exe.
     if let Some(assets) = json.get("assets").and_then(|a| a.as_array()) {
         let mut pick: Option<(String, String)> = None;
@@ -121,29 +113,23 @@ pub fn check() -> UpdateInfo {
             info.asset_name = Some(name);
         }
     }
-
     match (semver(tag), semver(&info.current)) {
         (Some(l), Some(c)) => info.has_update = l > c,
         _ => info.has_update = false,
     }
     info
 }
-
 /// Open an external URL in the default browser (https only, github domain).
 pub fn open_url(url: &str) {
     if !url.starts_with("https://github.com/") && !url.starts_with("https://huggingface.co/") {
         return;
     }
-    let _ = Command::new("cmd")
-        .args(["/c", "start", "", url])
-        .spawn();
+    crate::platform::open_url(url);
 }
-
 fn emit_dl(app: &tauri::AppHandle, v: serde_json::Value) {
     use tauri::Emitter;
     let _ = app.emit("fasttr://update-dl", v);
 }
-
 /// Download the installer asset to %TEMP%, launch it, and signal the caller
 /// to exit. Progress rides on `fasttr://update-dl`.
 pub fn apply(app: tauri::AppHandle, url: String, name: String) -> Result<(), String> {
@@ -161,7 +147,7 @@ pub fn apply(app: tauri::AppHandle, url: String, name: String) -> Result<(), Str
             emit_dl(&app, serde_json::json!({"done": true, "ok": false, "error": msg}));
         };
         emit_dl(&app, serde_json::json!({"done": false, "downloaded": 0, "total": 0}));
-        let child = Command::new("curl.exe")
+        let child = Command::new(crate::platform::curl_cmd())
             .args(["-sL", "--fail", "-o"])
             .arg(&dest)
             .arg(&url)

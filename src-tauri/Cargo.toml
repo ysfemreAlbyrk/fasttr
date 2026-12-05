@@ -12,11 +12,21 @@ serde = "1.0.229"
 serde_json = "1.0.154"
 tauri = { version = "2.13.0", features = ["tray-icon", "image-png"] }
 tauri-plugin-single-instance = "2.5.5"
-windows-core = "0.101.0"
-windows = { version = "0.101.0", features = ["Win32_UI_Input_KeyboardAndMouse", "Win32_UI_WindowsAndMessaging", "Win32_System_DataExchange", "Win32_Foundation", "Win32_Media", "Win32_System_Threading", "Win32_System_SystemServices", "Win32_System_LibraryLoader", "Win32_Graphics_Gdi", "Win32_System_Registry", "Win32_System_Ole", "Win32_System_Memory", "Win32_Media_Audio", "Win32_Security", "Win32_Graphics_Dwm", "Foundation_Numerics", "UI_Composition", "UI_Composition_Desktop", "Win32_System_WinRT", "System"] }
 ort = { version = "2.0.0-rc.15", features = ["load-dynamic"] }
 rustfft = "6.4.1"
 ndarray = "0.17.2"
+
+[target.'cfg(windows)'.dependencies]
+windows-core = "0.101.0"
+windows = { version = "0.101.0", features = ["Win32_UI_Input_KeyboardAndMouse", "Win32_UI_WindowsAndMessaging", "Win32_System_DataExchange", "Win32_Foundation", "Win32_Media", "Win32_System_Threading", "Win32_System_SystemServices", "Win32_System_LibraryLoader", "Win32_Graphics_Gdi", "Win32_System_Registry", "Win32_System_Ole", "Win32_System_Memory", "Win32_Media_Audio", "Win32_Security", "Win32_Graphics_Dwm", "Foundation_Numerics", "UI_Composition", "UI_Composition_Desktop", "Win32_System_WinRT", "System"] }
+
+[target.'cfg(target_os = "macos")'.dependencies]
+# Pure-Rust FFI bindings only — anything that compiles C sources
+# (objc2, objc, active-win-pos-rs) would block cross-checking from
+# non-macOS hosts. The few Cocoa touchpoints we need all have C
+# equivalents: PasteboardCreate, GetFrontProcess, CGEventTap, afplay.
+core-graphics = "0.24.0"
+core-foundation = "0.10.1"
 
 [build-dependencies]
 png = "0.18.1"

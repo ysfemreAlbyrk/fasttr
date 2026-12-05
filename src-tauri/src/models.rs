@@ -4,13 +4,10 @@
 //! transducer needs: tokens.txt + encoder/decoder/joiner int8 onnx files.
 //! We scan the executable's ancestor directories (covers the project layout
 //! target/debug/fasttr.exe → project root) plus the app-data model folder.
-
 use std::collections::HashSet;
 use std::fs;
 use std::path::{Path, PathBuf};
-
 use crate::config::AppConfig;
-
 #[derive(Debug, Clone)]
 pub struct ModelInfo {
     pub path: PathBuf,
@@ -19,14 +16,12 @@ pub struct ModelInfo {
     /// Display name — from the model's own config.json when present.
     pub name: String,
 }
-
 pub fn is_model_dir(p: &Path) -> bool {
     p.join("tokens.txt").exists()
         && p.join("encoder.int8.onnx").exists()
         && p.join("decoder.int8.onnx").exists()
         && p.join("joiner.int8.onnx").exists()
 }
-
 fn load_info(dir: &Path) -> ModelInfo {
     let id = dir
         .file_name()
@@ -49,7 +44,6 @@ fn load_info(dir: &Path) -> ModelInfo {
         name,
     }
 }
-
 pub fn discover_models() -> Vec<ModelInfo> {
     let mut roots: Vec<PathBuf> = Vec::new();
     if let Ok(exe) = std::env::current_exe() {
@@ -66,7 +60,6 @@ pub fn discover_models() -> Vec<ModelInfo> {
     }
     roots.push(AppConfig::config_dir().join("models"));
     roots.push(AppConfig::config_dir().join("models"));
-
     let mut found = Vec::new();
     let mut seen: HashSet<String> = HashSet::new();
     for root in roots {
@@ -90,7 +83,6 @@ pub fn discover_models() -> Vec<ModelInfo> {
     }
     found
 }
-
 /// Resolve which model to use: the configured id if it still exists,
 /// otherwise auto-pick — preferring a dev-tuned model when present.
 pub fn resolve_model(configured: &str) -> Option<ModelInfo> {
@@ -115,7 +107,6 @@ pub fn resolve_model(configured: &str) -> Option<ModelInfo> {
     }
     models.into_iter().next()
 }
-
 /// Locate the VoxLock voice-isolation model directory (enroll + chunk onnx)
 /// using the same exe-relative search as STT models.
 pub fn find_isolator_dir() -> Option<PathBuf> {
@@ -152,7 +143,6 @@ pub fn find_isolator_dir() -> Option<PathBuf> {
     }
     None
 }
-
 pub fn find_voxlock_dir() -> Option<PathBuf> {
     let mut roots: Vec<PathBuf> = Vec::new();
     if let Ok(exe) = std::env::current_exe() {
@@ -186,11 +176,9 @@ pub fn find_voxlock_dir() -> Option<PathBuf> {
     }
     None
 }
-
 // ---------------------------------------------------------------------------
 // Hugging Face model catalog + downloads
 // ---------------------------------------------------------------------------
-
 /// One downloadable model bundle. `files` maps remote repo path → local name.
 pub struct CatalogEntry {
     pub id: &'static str,
@@ -201,7 +189,6 @@ pub struct CatalogEntry {
     pub files: &'static [(&'static str, &'static str)],
     pub approx_mb: u32,
 }
-
 pub fn catalog() -> &'static [CatalogEntry] {
     static ENTRIES: &[CatalogEntry] = &[
         CatalogEntry {
@@ -269,12 +256,10 @@ pub fn catalog() -> &'static [CatalogEntry] {
     ];
     ENTRIES
 }
-
 /// Download destination: %APPDATA%/fasttr/models/<id>.
 pub fn download_dir(id: &str) -> PathBuf {
     AppConfig::config_dir().join("models").join(id)
 }
-
 /// Whether a catalog entry is already usable — checks every resolver path,
 /// not just the download dir, so exe-adjacent installs count too.
 pub fn entry_installed(entry: &CatalogEntry) -> bool {
@@ -284,17 +269,14 @@ pub fn entry_installed(entry: &CatalogEntry) -> bool {
         _ => discover_models().iter().any(|m| m.id == entry.id),
     }
 }
-
 static DL_ACTIVE: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
 static DL_CANCEL: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
-
 fn hf_url(repo: &str, file: &str) -> String {
     format!("https://huggingface.co/{repo}/resolve/main/{file}")
 }
-
 /// Content-Length of a resolve URL after redirects; 0 when unknown.
 fn head_size(url: &str) -> u64 {
-    let out = std::process::Command::new("curl.exe")
+    let out = std::process::Command::new(crate::platform::curl_cmd())
         .args(["-sIL", url])
         .output();
     let Ok(out) = out else { return 0 };
@@ -305,12 +287,10 @@ fn head_size(url: &str) -> u64 {
         .and_then(|l| l.split(':').nth(1)?.trim().parse().ok())
         .unwrap_or(0)
 }
-
 fn emit_progress(app: &tauri::AppHandle, v: serde_json::Value) {
     use tauri::Emitter;
     let _ = app.emit("fasttr://model-dl", v);
 }
-
 /// Kick off a catalog download on a background thread.
 /// Progress lands on the `fasttr://model-dl` event.
 pub fn download_model(app: tauri::AppHandle, id: &str) -> Result<(), String> {
@@ -332,15 +312,12 @@ pub fn download_model(app: tauri::AppHandle, id: &str) -> Result<(), String> {
     });
     Ok(())
 }
-
 pub fn cancel_download() {
     DL_CANCEL.store(true, std::sync::atomic::Ordering::SeqCst);
 }
-
 fn cancelled() -> bool {
     DL_CANCEL.load(std::sync::atomic::Ordering::SeqCst)
 }
-
 fn run_download(app: &tauri::AppHandle, entry: &'static CatalogEntry) {
     let fail = |msg: String| {
         eprintln!("[dl] {}: {}", entry.id, msg);
@@ -372,7 +349,7 @@ fn run_download(app: &tauri::AppHandle, entry: &'static CatalogEntry) {
         let dest = dir.join(local);
         let part = dir.join(format!("{local}.part"));
         let url = hf_url(entry.repo, remote);
-        let child = std::process::Command::new("curl.exe")
+        let child = std::process::Command::new(crate::platform::curl_cmd())
             .args(["-sL", "--fail", "-o"])
             .arg(&part)
             .arg(&url)
@@ -422,7 +399,6 @@ fn run_download(app: &tauri::AppHandle, entry: &'static CatalogEntry) {
         serde_json::json!({"id": entry.id, "done": true, "ok": true}),
     );
 }
-
 /// Remove a downloaded/installed model bundle by catalog id.
 pub fn delete_model(id: &str) -> Result<(), String> {
     let dir = match id {

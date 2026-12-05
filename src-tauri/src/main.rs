@@ -1,36 +1,31 @@
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
-
 mod audio;
 mod config;
 mod engine;
 mod hotkey;
 mod inject;
 mod models;
+mod platform;
 mod selftest;
 mod sherpa;
 mod sounds;
 mod update;
 mod visolator;
 mod winfx;
-
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::mpsc;
 use std::sync::Arc;
 use std::thread;
 use std::time::{Duration, Instant};
-
 use parking_lot::Mutex as ParkingMutex;
 use serde::Serialize;
 use tauri::{AppHandle, Emitter, Manager, WebviewUrl, WebviewWindowBuilder};
-
 use config::AppConfig;
 use engine::{EngineCommand, EngineEvent, EngineHandle};
 use hotkey::HotkeyEvent;
-
 // ---------------------------------------------------------------------------
 // State machine
 // ---------------------------------------------------------------------------
-
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum RecState {
     Idle,
@@ -39,7 +34,6 @@ enum RecState {
     /// Key released; engine is flushing the tail and decoding the rest.
     Finalizing,
 }
-
 struct Shared {
     state: ParkingMutex<RecState>,
     config: ParkingMutex<AppConfig>,
@@ -55,14 +49,11 @@ struct Shared {
     /// keypresses while our own window is focused).
     hk_tx: ParkingMutex<Option<mpsc::Sender<HotkeyEvent>>>,
 }
-
 const HOLD_THRESHOLD_MS: u128 = 280;
-
 fn main() {
     if std::env::args().any(|a| a == "--isotest") {
         std::process::exit(selftest::run_isolator_test());
     }
-
     if std::env::args().any(|a| a == "--dentest") {
         std::process::exit(selftest::run_denoiser_test());
     }
@@ -76,14 +67,11 @@ fn main() {
         let model = rest.get(1).cloned();
         std::process::exit(selftest::run(wav, model));
     }
-
     let config = AppConfig::load();
-
     tauri::Builder::default()
         .plugin(tauri_plugin_single_instance::init(|_app, _args, _cwd| {}))
         .setup(move |app| {
             let app_handle = app.handle().clone();
-
             // --- shared state -------------------------------------------
             let shared = Arc::new(Shared {
                 state: ParkingMutex::new(RecState::Idle),
@@ -96,11 +84,9 @@ fn main() {
                 hk_tx: ParkingMutex::new(None),
             });
             app.manage(shared.clone());
-
             // --- overlay window ------------------------------------------
             build_overlay_window(&app_handle);
             build_tray(&app_handle)?;
-
             // Mini mode is persistent — show it right away, bottom-center.
             if config.overlay_mode == "mini" {
                 place_overlay(&app_handle, true);
@@ -110,7 +96,6 @@ fn main() {
                     let _ = w.show();
                 }
             }
-
             // --- audio capture --------------------------------------------
             let mic = config.microphone.clone();
             match audio::start_capture(if mic.is_empty() { None } else { Some(&mic) }) {
@@ -123,8 +108,13 @@ fn main() {
                     eprintln!("[audio] {e}");
                 }
             }
-
             // --- hotkey listener ------------------------------------------
+            // macOS can't install the event tap without Accessibility —
+            // surface the grant flow once at first launch. No-op elsewhere.
+            if !platform::input_capture_permitted() {
+                eprintln!("[hotkey] input capture not permitted — requesting");
+                platform::request_input_capture_permission();
+            }
             let binding = shared.config.lock().binding();
             let (hk_tx, hk_rx) = mpsc::channel::<HotkeyEvent>();
             hotkey::start(binding, hk_tx.clone());
@@ -132,7 +122,6 @@ fn main() {
             spawn_hotkey_dispatcher(app_handle.clone(), shared.clone(), hk_rx);
             spawn_app_watcher(shared.clone());
             spawn_update_check(app_handle.clone());
-
             Ok(())
         })
         .invoke_handler(tauri::generate_handler![
@@ -161,7 +150,6 @@ fn main() {
         .run(tauri::generate_context!())
         .expect("error while running fasttr");
 }
-
 /// Polls the foreground window; when the focused app changes (and we're idle),
 /// resolves the per-app model override and asks the engine to pre-load it — so
 /// the right model is already hot by the time the user dictates.
@@ -170,7 +158,7 @@ fn spawn_app_watcher(shared: Arc<Shared>) {
         let mut last_exe = String::new();
         loop {
             thread::sleep(Duration::from_millis(700));
-            let exe = foreground_exe();
+            let exe = platform::foreground_app();
             if exe == last_exe {
                 continue;
             }
@@ -197,7 +185,6 @@ fn spawn_app_watcher(shared: Arc<Shared>) {
         }
     });
 }
-
 fn start_engine(
     app_handle: &AppHandle,
     shared: &Arc<Shared>,
@@ -242,7 +229,6 @@ fn start_engine(
         profiles_init,
     );
     *shared.engine_cmd.lock() = Some(handle.cmd_tx.clone());
-
     // Engine event dispatcher.
     let app = app_handle.clone();
     let shared = shared.clone();
@@ -274,7 +260,6 @@ fn start_engine(
         }
     });
 }
-
 fn spawn_hotkey_dispatcher(
     app: AppHandle,
     shared: Arc<Shared>,
@@ -332,7 +317,6 @@ fn spawn_hotkey_dispatcher(
         }
     });
 }
-
 /// One-shot background update check — fires once, ~15s after launch.
 /// The settings window renders the result via fasttr://update when open.
 fn spawn_update_check(app: AppHandle) {
@@ -342,55 +326,8 @@ fn spawn_update_check(app: AppHandle) {
         let _ = app.emit("fasttr://update", info);
     });
 }
-
 /// Exe file name of the foreground window's process, lowercased — used for
 /// app-scoped dictionary rules and history context.
-#[cfg(target_os = "windows")]
-fn foreground_exe() -> String {
-    use windows::Win32::System::Threading::{
-        OpenProcess, QueryFullProcessImageNameW, PROCESS_QUERY_LIMITED_INFORMATION,
-    };
-    use windows::Win32::UI::WindowsAndMessaging::{
-        GetForegroundWindow, GetWindowThreadProcessId,
-    };
-    unsafe {
-        let hwnd = GetForegroundWindow();
-        if hwnd.0.is_null() {
-            return String::new();
-        }
-        let mut pid: u32 = 0;
-        GetWindowThreadProcessId(hwnd, Some(&mut pid));
-        if pid == 0 {
-            return String::new();
-        }
-        let Ok(handle) = OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, false, pid) else {
-            return String::new();
-        };
-        let mut buf = [0u16; 512];
-        let mut len = buf.len() as u32;
-        if QueryFullProcessImageNameW(
-            handle,
-            windows::Win32::System::Threading::PROCESS_NAME_FORMAT(0),
-            windows::core::PWSTR(buf.as_mut_ptr()),
-            &mut len,
-        )
-        .is_ok()
-        {
-            let path = String::from_utf16_lossy(&buf[..len as usize]);
-            let name = path.rsplit(['\\', '/']).next().unwrap_or(&path).to_lowercase();
-            let _ = windows::Win32::Foundation::CloseHandle(handle);
-            return name;
-        }
-        let _ = windows::Win32::Foundation::CloseHandle(handle);
-    }
-    String::new()
-}
-
-#[cfg(not(target_os = "windows"))]
-fn foreground_exe() -> String {
-    String::new()
-}
-
 fn begin_recording(app: &AppHandle, shared: &Arc<Shared>) {
     hotkey::SESSION_ACTIVE.store(true, Ordering::SeqCst);
     if shared.config.lock().sounds {
@@ -407,7 +344,7 @@ fn begin_recording(app: &AppHandle, shared: &Arc<Shared>) {
     show_overlay(app);
     emit_overlay(app, "fasttr://state", "listening".to_string());
     emit_overlay(app, "fasttr://partial", String::new());
-    let fg = foreground_exe();
+    let fg = platform::foreground_app();
     eprintln!("[fasttr] kayıt başladı — önplan: {}", if fg.is_empty() { "?" } else { &fg });
     *shared.session_app.lock() = fg.clone();
     shared.session_toggled.store(false, Ordering::SeqCst);
@@ -415,7 +352,6 @@ fn begin_recording(app: &AppHandle, shared: &Arc<Shared>) {
         let _ = tx.send(EngineCommand::StartSession { app: fg });
     }
 }
-
 fn finish_recording(app: &AppHandle, shared: &Arc<Shared>) {
     if shared.config.lock().sounds {
         sounds::play_stop();
@@ -425,7 +361,6 @@ fn finish_recording(app: &AppHandle, shared: &Arc<Shared>) {
         let _ = tx.send(EngineCommand::StopSession);
     }
 }
-
 fn handle_final(app: &AppHandle, shared: &Arc<Shared>, text: String) {
     eprintln!("[fasttr] final: {} → {}", text.chars().take(50).collect::<String>(), shared.session_app.lock());
     {
@@ -447,7 +382,6 @@ fn handle_final(app: &AppHandle, shared: &Arc<Shared>, text: String) {
     }
     emit_overlay(app, "fasttr://final", text.clone());
     emit_overlay(app, "fasttr://state", "inserting".to_string());
-
     // Voice commands: hold-mode utterances that ARE a command execute instead
     // of pasting. Normalised exact match — trim, lowercase, no trailing punct.
     let norm = text
@@ -472,7 +406,6 @@ fn handle_final(app: &AppHandle, shared: &Arc<Shared>, text: String) {
         });
         return;
     }
-
     let restore = shared.config.lock().restore_clipboard;
     let session_app = shared.session_app.lock().clone();
     log_history(&session_app, &text);
@@ -500,15 +433,12 @@ fn handle_final(app: &AppHandle, shared: &Arc<Shared>, text: String) {
         hide_overlay(&app, &shared);
     });
 }
-
 // ---------------------------------------------------------------------------
 // Transcription history — jsonl in the config dir, capped at 500 entries.
 // ---------------------------------------------------------------------------
-
 fn history_path() -> std::path::PathBuf {
     crate::config::AppConfig::config_dir().join("history.jsonl")
 }
-
 fn log_history(app: &str, text: &str) {
     if text.trim().is_empty() {
         return;
@@ -531,11 +461,9 @@ fn log_history(app: &str, text: &str) {
     };
     let _ = std::fs::write(&path, kept);
 }
-
 // ---------------------------------------------------------------------------
 // Overlay window management
 // ---------------------------------------------------------------------------
-
 fn build_overlay_window(app: &AppHandle) {
     let win = WebviewWindowBuilder::new(app, "overlay", WebviewUrl::App("index.html".into()))
         .title("fasttr")
@@ -549,79 +477,18 @@ fn build_overlay_window(app: &AppHandle) {
         .visible(false)
         .inner_size(360.0, 90.0)
         .build();
-
     if let Ok(win) = win {
-        #[cfg(target_os = "windows")]
-        if let Ok(hwnd) = win.hwnd() {
-            use windows::Win32::Foundation::HWND;
-            use windows::Win32::UI::WindowsAndMessaging::{
-                GetWindowLongPtrW, SetWindowLongPtrW, GWL_EXSTYLE, WS_EX_NOACTIVATE,
-                WS_EX_TOOLWINDOW, WS_EX_TRANSPARENT,
-            };
-            let hwnd = HWND(hwnd.0 as *mut std::ffi::c_void);
-            unsafe {
-                // Never steal keyboard focus — the target app keeps it, so the
-                // paste lands exactly where the user was typing.
-                let current = GetWindowLongPtrW(hwnd, GWL_EXSTYLE);
-                let ex = current
-                    | WS_EX_NOACTIVATE.0 as isize
-                    | WS_EX_TOOLWINDOW.0 as isize
-                    | WS_EX_TRANSPARENT.0 as isize;
-                SetWindowLongPtrW(hwnd, GWL_EXSTYLE, ex);
-            }
-            // The overlay never takes input: clicks must land on the app
-            // underneath even in the generous fixed window. WebView2 is a
-            // child window covering the client area and hit-tests first, so
-            // the whole child tree needs WS_EX_TRANSPARENT — and it spawns
-            // its children asynchronously, hence the retries.
-            {
-                let raw = hwnd.0 as isize;
-                std::thread::spawn(move || {
-                    use windows::Win32::Foundation::{HWND, LPARAM};
-                    use windows_core::BOOL;
-                    use windows::Win32::UI::WindowsAndMessaging::{
-                        EnumChildWindows, GetWindowLongPtrW, SetWindowLongPtrW, GWL_EXSTYLE,
-                        WS_EX_TRANSPARENT,
-                    };
-                    unsafe extern "system" fn walk(child: HWND, _: LPARAM) -> BOOL {
-                        let cur = GetWindowLongPtrW(child, GWL_EXSTYLE);
-                        if cur & WS_EX_TRANSPARENT.0 as isize == 0 {
-                            SetWindowLongPtrW(child, GWL_EXSTYLE, cur | WS_EX_TRANSPARENT.0 as isize);
-                        }
-                        let _ = EnumChildWindows(Some(child), Some(walk), LPARAM(0));
-                        BOOL(1)
-                    }
-                    let parent = HWND(raw as *mut std::ffi::c_void);
-                    for _ in 0..24 {
-                        unsafe {
-                            let cur = GetWindowLongPtrW(parent, GWL_EXSTYLE);
-                            if cur & WS_EX_TRANSPARENT.0 as isize == 0 {
-                                SetWindowLongPtrW(parent, GWL_EXSTYLE, cur | WS_EX_TRANSPARENT.0 as isize);
-                            }
-                            let _ = EnumChildWindows(Some(parent), Some(walk), LPARAM(0));
-                        }
-                        std::thread::sleep(std::time::Duration::from_millis(500));
-                    }
-                });
-            }
-            // Shaped glass: a composition sprite painted with the host-backdrop
-            // brush, clipped to the capsule's rounded silhouette. Rectangular
-            // acrylic is not usable — it ignores window regions entirely.
-            winfx::init(hwnd);
-        }
+        winfx::init_overlay(&win);
     }
 }
-
 fn overlay_window(app: &AppHandle) -> Option<tauri::WebviewWindow> {
     app.get_webview_window("overlay")
 }
-
 fn show_overlay(app: &AppHandle) {
     if let Some(w) = overlay_window(app) {
         let _ = w.show();
     }
 }
-
 fn hide_overlay(app: &AppHandle, shared: &Arc<Shared>) {
     // Mini mode is persistent — the capsule just relaxes back to idle size.
     if shared.config.lock().overlay_mode == "mini" {
@@ -652,7 +519,6 @@ fn hide_overlay(app: &AppHandle, shared: &Arc<Shared>) {
         }
     });
 }
-
 /// Resize + reposition the overlay so its bottom edge stays anchored
 /// bottom-center on the monitor under the cursor. The window hugs the
 /// capsule — that's what makes the acrylic blur follow its silhouette.
@@ -662,12 +528,10 @@ fn hide_overlay(app: &AppHandle, shared: &Arc<Shared>) {
 fn mode_window_size(mini: bool) -> (f64, f64) {
     if mini { (300.0, 110.0) } else { (720.0, 250.0) }
 }
-
 fn place_overlay(app: &AppHandle, mini: bool) {
     let (w, h) = mode_window_size(mini);
     layout_overlay(app, w, h);
 }
-
 /// First-paint blur shape before the frontend reports exact measurements:
 /// assume the capsule fills the window save for the standard padding.
 fn rough_shape(app: &AppHandle, width: f64, height: f64, mini: bool) {
@@ -682,56 +546,38 @@ fn rough_shape(app: &AppHandle, width: f64, height: f64, mini: bool) {
         winfx::set_shape(pad_x / 2.0, pad_top, cw, ch, radius, scale);
     }
 }
-
 fn layout_overlay(app: &AppHandle, width: f64, height: f64) {
     let Some(w) = overlay_window(app) else { return };
     let scale = w.scale_factor().unwrap_or(1.0);
-
-    #[cfg(target_os = "windows")]
-    {
-        use windows::Win32::Foundation::POINT;
-        use windows::Win32::Graphics::Gdi::{
-            GetMonitorInfoW, MonitorFromPoint, MONITORINFO, MONITOR_DEFAULTTONEAREST,
+    if let Some((wx, wy, ww, wh)) = platform::cursor_work_area() {
+        let wx = wx as f64;
+        let wy = wy as f64;
+        let ww = ww as f64;
+        let wh = wh as f64;
+        let pos = app
+            .state::<Arc<Shared>>()
+            .config
+            .lock()
+            .overlay_position
+            .clone();
+        let mut parts = pos.split('-');
+        let vert = parts.next().unwrap_or("bottom");
+        let horiz = parts.next().unwrap_or("center");
+        let margin = 30.0 * scale;
+        let x_phys = match horiz {
+            "left" => wx + margin,
+            "right" => wx + ww - width * scale - margin,
+            _ => wx + (ww - width * scale) / 2.0,
         };
-        use windows::Win32::UI::WindowsAndMessaging::GetCursorPos;
-
-        unsafe {
-            let mut pt = POINT::default();
-            let _ = GetCursorPos(&mut pt);
-            let hmon = MonitorFromPoint(pt, MONITOR_DEFAULTTONEAREST);
-            let mut info = MONITORINFO::default();
-            info.cbSize = std::mem::size_of::<MONITORINFO>() as u32;
-            if GetMonitorInfoW(hmon, &mut info).as_bool() {
-                let work = info.rcWork;
-                let mon_w = work.right - work.left;
-                let mon_h = work.bottom - work.top;
-                let pos = app
-                    .state::<Arc<Shared>>()
-                    .config
-                    .lock()
-                    .overlay_position
-                    .clone();
-                let mut parts = pos.split('-');
-                let vert = parts.next().unwrap_or("bottom");
-                let horiz = parts.next().unwrap_or("center");
-                let margin = 30.0 * scale;
-                let x_phys = match horiz {
-                    "left" => work.left as f64 + margin,
-                    "right" => work.right as f64 - width * scale - margin,
-                    _ => work.left as f64 + (mon_w as f64 - width * scale) / 2.0,
-                };
-                let y_phys = match vert {
-                    "top" => work.top as f64 + margin,
-                    "center" => work.top as f64 + (mon_h as f64 - height * scale) / 2.0,
-                    _ => work.bottom as f64 - height * scale - margin,
-                };
-                let _ = w.set_size(tauri::LogicalSize::new(width, height));
-                let _ = w.set_position(tauri::LogicalPosition::new(x_phys / scale, y_phys / scale));
-                return;
-            }
-        }
+        let y_phys = match vert {
+            "top" => wy + margin,
+            "center" => wy + (wh - height * scale) / 2.0,
+            _ => wy + wh - height * scale - margin,
+        };
+        let _ = w.set_size(tauri::LogicalSize::new(width, height));
+        let _ = w.set_position(tauri::LogicalPosition::new(x_phys / scale, y_phys / scale));
+        return;
     }
-
     // Fallback: primary monitor bottom-center.
     if let Ok(Some(mon)) = w.primary_monitor() {
         let size = mon.size();
@@ -742,22 +588,17 @@ fn layout_overlay(app: &AppHandle, width: f64, height: f64) {
         let _ = w.set_position(tauri::LogicalPosition::new(x / scale, y / scale));
     }
 }
-
 // ---------------------------------------------------------------------------
 // Tray
 // ---------------------------------------------------------------------------
-
 fn build_tray(app: &AppHandle) -> Result<(), Box<dyn std::error::Error>> {
     use tauri::menu::{Menu, MenuItem};
     use tauri::tray::TrayIconBuilder;
-
     let settings = MenuItem::with_id(app, "settings", "Ayarlar", true, None::<&str>)?;
     let quit = MenuItem::with_id(app, "quit", "Çıkış", true, None::<&str>)?;
     let menu = Menu::with_items(app, &[&settings, &quit])?;
-
     let icon = tauri::image::Image::from_bytes(include_bytes!("../icons/tray.png"))
         .unwrap_or_else(|_| app.default_window_icon().unwrap().clone());
-
     TrayIconBuilder::with_id("fasttr-tray")
         .icon(icon)
         .tooltip("fasttr — sesli yazma")
@@ -770,7 +611,6 @@ fn build_tray(app: &AppHandle) -> Result<(), Box<dyn std::error::Error>> {
         .build(app)?;
     Ok(())
 }
-
 fn open_settings(app: &AppHandle) {
     if let Some(w) = app.get_webview_window("settings") {
         let _ = w.show();
@@ -785,24 +625,19 @@ fn open_settings(app: &AppHandle) {
         .visible(true)
         .build();
 }
-
 // ---------------------------------------------------------------------------
 // Helpers
 // ---------------------------------------------------------------------------
-
 fn emit_overlay<S: Serialize + Clone>(app: &AppHandle, event: &str, payload: S) {
     let _ = app.emit(event, payload);
 }
-
 // ---------------------------------------------------------------------------
 // Tauri commands (settings UI)
 // ---------------------------------------------------------------------------
-
 #[tauri::command]
 fn cmd_get_config(shared: tauri::State<'_, Arc<Shared>>) -> AppConfig {
     shared.config.lock().clone()
 }
-
 #[tauri::command]
 fn cmd_set_config(
     app: AppHandle,
@@ -815,8 +650,7 @@ fn cmd_set_config(
     };
     config.save();
     hotkey::update_binding(config.binding());
-    apply_startup_registry(config.launch_at_startup);
-
+    platform::set_launch_at_startup(config.launch_at_startup);
     // Voice isolation toggle goes live without a restart.
     {
         let was = shared.config.lock().isolation_engine.clone();
@@ -826,7 +660,6 @@ fn cmd_set_config(
             }
         }
     }
-
     // Hot-swap the recognition model when the selection changes.
     if config.model != old_model {
         if let Some(m) = models::resolve_model(&config.model) {
@@ -835,7 +668,6 @@ fn cmd_set_config(
             }
         }
     }
-
     // Overlay mode switch: mini is persistent, full shows only while dictating.
     if config.overlay_mode != old_mode {
         if config.overlay_mode == "mini" {
@@ -854,7 +686,6 @@ fn cmd_set_config(
             }
         }
     }
-
     // Dictionary changes apply live — hotwords may force a recognizer rebuild.
     if config.dictionary.iter().map(|e| serde_json::to_string(e).unwrap_or_default()).collect::<String>()
         != shared.config.lock().dictionary.iter().map(|e| serde_json::to_string(e).unwrap_or_default()).collect::<String>()
@@ -863,7 +694,6 @@ fn cmd_set_config(
             let _ = tx.send(EngineCommand::SetDictionary(config.dictionary.clone()));
         }
     }
-
     // App-profile changes apply live to the engine.
     if serde_json::to_string(&config.app_profiles).unwrap_or_default()
         != serde_json::to_string(&shared.config.lock().app_profiles).unwrap_or_default()
@@ -872,14 +702,11 @@ fn cmd_set_config(
             let _ = tx.send(EngineCommand::SetAppProfiles(config.app_profiles.clone()));
         }
     }
-
     // Overlay anchor changes reposition the persistent window right away —
     // deferred until after the config store below (layout reads shared state).
     let need_relayout = config.overlay_position != shared.config.lock().overlay_position;
-
     // Push the full config so overlay/any listener can restyle live.
     let _ = app.emit("fasttr://config", config.clone());
-
     let mini_now = config.overlay_mode == "mini";
     *shared.config.lock() = config;
     if need_relayout {
@@ -887,7 +714,6 @@ fn cmd_set_config(
     }
     Ok(())
 }
-
 /// The capsule measures itself in the webview and asks the native side to
 /// hug it — the acrylic blur only looks right when the window matches the
 /// capsule's silhouette.
@@ -917,7 +743,6 @@ fn cmd_overlay_resize(
         }
     }
 }
-
 #[tauri::command]
 fn cmd_list_models() -> Vec<(String, String)> {
     models::discover_models()
@@ -925,12 +750,10 @@ fn cmd_list_models() -> Vec<(String, String)> {
         .map(|m| (m.id, m.name))
         .collect()
 }
-
 #[tauri::command]
 fn cmd_list_microphones() -> Vec<String> {
     audio::list_input_devices()
 }
-
 #[tauri::command]
 fn cmd_history(limit: Option<usize>) -> Vec<serde_json::Value> {
     let text = std::fs::read_to_string(history_path()).unwrap_or_default();
@@ -943,17 +766,14 @@ fn cmd_history(limit: Option<usize>) -> Vec<serde_json::Value> {
     entries.truncate(cap);
     entries
 }
-
 #[tauri::command]
 fn cmd_copy_text(text: String) {
     inject::write_clipboard_text(&text);
 }
-
 #[tauri::command]
 fn cmd_clear_history() {
     let _ = std::fs::remove_file(history_path());
 }
-
 #[tauri::command]
 fn cmd_start_calibration(
     shared: tauri::State<'_, Arc<Shared>>,
@@ -963,7 +783,6 @@ fn cmd_start_calibration(
     }
     Ok(())
 }
-
 #[tauri::command]
 fn cmd_clear_enrollment(
     shared: tauri::State<'_, Arc<Shared>>,
@@ -975,7 +794,6 @@ fn cmd_clear_enrollment(
     }
     Ok(())
 }
-
 #[tauri::command]
 fn cmd_enrollment_status() -> bool {
     crate::config::AppConfig::config_dir()
@@ -984,7 +802,6 @@ fn cmd_enrollment_status() -> bool {
         .map(|m| m.len() > 4096)
         .unwrap_or(false)
 }
-
 /// Settings-window dictation trigger: the global low-level hook never sees
 /// keystrokes aimed at our own window, so the settings frontend tracks the
 /// configured combo in JS and feeds events into the same dispatcher.
@@ -998,7 +815,6 @@ fn cmd_test_session(shared: tauri::State<'_, Arc<Shared>>, start: bool) {
         });
     }
 }
-
 #[tauri::command]
 fn cmd_model_catalog() -> Vec<serde_json::Value> {
     models::catalog()
@@ -1016,37 +832,30 @@ fn cmd_model_catalog() -> Vec<serde_json::Value> {
         })
         .collect()
 }
-
 #[tauri::command]
 fn cmd_download_model(app: AppHandle, id: String) -> Result<(), String> {
     models::download_model(app, &id)
 }
-
 #[tauri::command]
 fn cmd_cancel_download() {
     models::cancel_download();
 }
-
 #[tauri::command]
 fn cmd_delete_model(id: String) -> Result<(), String> {
     models::delete_model(&id)
 }
-
 #[tauri::command]
 fn cmd_version() -> &'static str {
     env!("CARGO_PKG_VERSION")
 }
-
 #[tauri::command]
 fn cmd_check_update() -> update::UpdateInfo {
     update::check()
 }
-
 #[tauri::command]
 fn cmd_open_url(url: String) {
     update::open_url(&url);
 }
-
 #[tauri::command]
 fn cmd_apply_update(
     app: AppHandle,
@@ -1062,66 +871,10 @@ fn cmd_apply_update(
         }
     }
 }
-
 #[tauri::command]
 fn cmd_vk_label_list() -> Vec<(u16, String)> {
-    // Curated keys that make sense as a global dictation hotkey.
-    let vks: &[u16] = &[
-        0xA3, 0xA2, 0x14, 0x20, 0x78, 0x79, 0x77, 0x76, 0x75, 0x74, 0x73, 0x72, 0x71, 0x70, 0x7A,
-        0x7B, 0x91, 0x13, 0xA5, 0xA4,
-    ];
-    vks.iter()
+    hotkey::vk_catalog()
+        .iter()
         .map(|vk| (*vk, hotkey::vk_label(*vk).to_string()))
         .collect()
 }
-
-#[cfg(target_os = "windows")]
-fn apply_startup_registry(enable: bool) {
-    use windows::Win32::System::Registry::{
-        RegCloseKey, RegCreateKeyExW, RegDeleteValueW, RegSetValueExW, HKEY_CURRENT_USER,
-        KEY_SET_VALUE, REG_SZ,
-    };
-    use windows::core::w;
-
-    unsafe {
-        let mut hkey = windows::Win32::System::Registry::HKEY::default();
-        let subkey = w!("Software\\Microsoft\\Windows\\CurrentVersion\\Run");
-        if RegCreateKeyExW(
-            HKEY_CURRENT_USER,
-            subkey,
-            None,
-            windows::core::PCWSTR::null(),
-            windows::Win32::System::Registry::REG_OPTION_NON_VOLATILE,
-            KEY_SET_VALUE,
-            None,
-            &mut hkey,
-            None,
-        )
-        .is_ok()
-        {
-            let value_name = w!("fasttr");
-            if enable {
-                if let Ok(exe) = std::env::current_exe() {
-                    let path = exe.to_string_lossy().to_string();
-                    let wide: Vec<u16> = path.encode_utf16().chain(std::iter::once(0)).collect();
-                    let _ = RegSetValueExW(
-                        hkey,
-                        value_name,
-                        None,
-                        REG_SZ,
-                        Some(std::slice::from_raw_parts(
-                            wide.as_ptr() as *const u8,
-                            wide.len() * 2,
-                        )),
-                    );
-                }
-            } else {
-                let _ = RegDeleteValueW(hkey, value_name);
-            }
-            let _ = RegCloseKey(hkey);
-        }
-    }
-}
-
-#[cfg(not(target_os = "windows"))]
-fn apply_startup_registry(_enable: bool) {}
