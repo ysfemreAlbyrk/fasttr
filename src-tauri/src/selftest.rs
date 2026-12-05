@@ -1,5 +1,5 @@
 //! Headless validation of the sherpa FFI + model pipeline.
-//! Usage: fastt --selftest [path-to-16khz.wav]
+//! Usage: fasttr --selftest [path-to-16khz.wav]
 //!
 //! Without a wav file it feeds synthesized noise — the point there is only
 //! that the model loads and inference runs without crashing. With a real

@@ -1,4 +1,4 @@
-//! Persistent settings — JSON in %APPDATA%\fastt\config.json.
+//! Persistent settings — JSON in %APPDATA%\fasttr\config.json.
 
 use std::fs;
 use std::path::PathBuf;
@@ -105,7 +105,15 @@ impl AppConfig {
         let base = std::env::var("APPDATA")
             .map(PathBuf::from)
             .unwrap_or_else(|_| PathBuf::from("."));
-        base.join("fastt")
+        let dir = base.join("fasttr");
+        // Migration: pre-rename installs stored state under %APPDATA%/fastt.
+        if !dir.exists() {
+            let legacy = base.join("fastt");
+            if legacy.exists() {
+                let _ = fs::rename(&legacy, &dir);
+            }
+        }
+        dir
     }
 
     pub fn path() -> PathBuf {

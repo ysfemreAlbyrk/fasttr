@@ -1,4 +1,4 @@
-/* fastt overlay — wave physics, state machine, transcript rendering,
+/* fasttr overlay — wave physics, state machine, transcript rendering,
  * mode-aware layout (full/mini) + self-sizing window.
  *
  * The capsule measures itself and asks the native side to hug it: the
@@ -576,13 +576,13 @@
       applyMode(cfg.overlay_mode === 'mini' ? 'mini' : 'full');
     } catch (e) { /* defaults */ }
 
-    await event.listen('fastt://state', (ev) => setState(ev.payload));
-    await event.listen('fastt://partial', (ev) => renderTranscript(ev.payload));
-    await event.listen('fastt://final', (ev) => renderTranscript(ev.payload));
-    await event.listen('fastt://level', (ev) => { micLevel = ev.payload; });
-    await event.listen('fastt://level-mini', (ev) => { micLevel = ev.payload; });
-    await event.listen('fastt://hint', (ev) => showHint(ev.payload));
-    await event.listen('fastt://config', (ev) => applyConfigLive(ev.payload));
+    await event.listen('fasttr://state', (ev) => setState(ev.payload));
+    await event.listen('fasttr://partial', (ev) => renderTranscript(ev.payload));
+    await event.listen('fasttr://final', (ev) => renderTranscript(ev.payload));
+    await event.listen('fasttr://level', (ev) => { micLevel = ev.payload; });
+    await event.listen('fasttr://level-mini', (ev) => { micLevel = ev.payload; });
+    await event.listen('fasttr://hint', (ev) => showHint(ev.payload));
+    await event.listen('fasttr://config', (ev) => applyConfigLive(ev.payload));
     window.addEventListener('resize', resizeCanvas);
 
     // initial measurement once fonts/layout settle

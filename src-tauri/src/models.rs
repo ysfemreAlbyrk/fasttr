@@ -3,7 +3,7 @@
 //! A valid model dir contains the quartet every streaming zipformer
 //! transducer needs: tokens.txt + encoder/decoder/joiner int8 onnx files.
 //! We scan the executable's ancestor directories (covers the project layout
-//! target/debug/fastt.exe → project root) plus the app-data model folder.
+//! target/debug/fasttr.exe → project root) plus the app-data model folder.
 
 use std::collections::HashSet;
 use std::fs;
@@ -64,6 +64,7 @@ pub fn discover_models() -> Vec<ModelInfo> {
     if let Ok(cwd) = std::env::current_dir() {
         roots.push(cwd);
     }
+    roots.push(AppConfig::config_dir().join("models"));
     roots.push(AppConfig::config_dir().join("models"));
 
     let mut found = Vec::new();
@@ -131,6 +132,7 @@ pub fn find_isolator_dir() -> Option<PathBuf> {
     if let Ok(cwd) = std::env::current_dir() {
         roots.push(cwd);
     }
+    roots.push(AppConfig::config_dir().join("models"));
     for root in roots {
         let direct = root.join("voice-isolator-model");
         if direct.join("step.onnx").exists() && direct.join("enroll.onnx").exists() {
@@ -165,6 +167,7 @@ pub fn find_voxlock_dir() -> Option<PathBuf> {
     if let Ok(cwd) = std::env::current_dir() {
         roots.push(cwd);
     }
+    roots.push(AppConfig::config_dir().join("models"));
     for root in roots {
         let mut candidates = vec![root.join("voxlock-model")];
         if let Ok(rd) = fs::read_dir(&root) {
@@ -182,4 +185,256 @@ pub fn find_voxlock_dir() -> Option<PathBuf> {
         }
     }
     None
+}
+
+// ---------------------------------------------------------------------------
+// Hugging Face model catalog + downloads
+// ---------------------------------------------------------------------------
+
+/// One downloadable model bundle. `files` maps remote repo path → local name.
+pub struct CatalogEntry {
+    pub id: &'static str,
+    pub kind: &'static str, // "stt" | "iso"
+    pub label: &'static str,
+    pub desc: &'static str,
+    pub repo: &'static str,
+    pub files: &'static [(&'static str, &'static str)],
+    pub approx_mb: u32,
+}
+
+pub fn catalog() -> &'static [CatalogEntry] {
+    static ENTRIES: &[CatalogEntry] = &[
+        CatalogEntry {
+            id: "turkish-stt-66m-v2",
+            kind: "stt",
+            label: "Turkish STT 66M v2",
+            desc: "mihuai zipformer2 transducer — dengeli varsayılan",
+            repo: "mihuai/turkish-stt-66m-v2",
+            files: &[
+                ("encoder.int8.onnx", "encoder.int8.onnx"),
+                ("decoder.int8.onnx", "decoder.int8.onnx"),
+                ("joiner.int8.onnx", "joiner.int8.onnx"),
+                ("tokens.txt", "tokens.txt"),
+                ("bpe.model", "bpe.model"),
+                ("config.json", "config.json"),
+                ("LICENSE", "LICENSE"),
+                ("README.md", "README.md"),
+            ],
+            approx_mb: 72,
+        },
+        CatalogEntry {
+            id: "turkish-stt-devs",
+            kind: "stt",
+            label: "Turkish STT Devs",
+            desc: "geliştirici dili + teknik terimlere ayarlı varyant",
+            repo: "mihuai/turkish-stt-devs",
+            files: &[
+                ("encoder.int8.onnx", "encoder.int8.onnx"),
+                ("decoder.int8.onnx", "decoder.int8.onnx"),
+                ("joiner.int8.onnx", "joiner.int8.onnx"),
+                ("tokens.txt", "tokens.txt"),
+                ("bpe.vocab", "bpe.vocab"),
+                ("config.json", "config.json"),
+                ("LICENSE", "LICENSE"),
+                ("README.md", "README.md"),
+            ],
+            approx_mb: 72,
+        },
+        CatalogEntry {
+            id: "voxlock-model",
+            kind: "iso",
+            label: "VoxLock",
+            desc: "hedef konuşmacı izolasyonu — referans implementasyon",
+            repo: "arbazsiddiqui/voxlock",
+            files: &[
+                ("onnx/chunk_int8.onnx", "voxlock_chunk_int8.onnx"),
+                ("onnx/enroll.onnx", "voxlock_enroll.onnx"),
+                ("LICENSE", "LICENSE"),
+            ],
+            approx_mb: 79,
+        },
+        CatalogEntry {
+            id: "voice-isolator-model",
+            kind: "iso",
+            label: "Voice Isolator",
+            desc: "scicom-intl cpu varyantı — daha hafif ve hızlı (önerilen)",
+            repo: "Scicom-intl/voice-isolator-cpu",
+            files: &[
+                ("int8/step.onnx", "step.onnx"),
+                ("int8/enroll.onnx", "enroll.onnx"),
+                ("int8/config.json", "config.json"),
+            ],
+            approx_mb: 28,
+        },
+    ];
+    ENTRIES
+}
+
+/// Download destination: %APPDATA%/fasttr/models/<id>.
+pub fn download_dir(id: &str) -> PathBuf {
+    AppConfig::config_dir().join("models").join(id)
+}
+
+/// Whether a catalog entry is already usable — checks every resolver path,
+/// not just the download dir, so exe-adjacent installs count too.
+pub fn entry_installed(entry: &CatalogEntry) -> bool {
+    match entry.id {
+        "voxlock-model" => find_voxlock_dir().is_some(),
+        "voice-isolator-model" => find_isolator_dir().is_some(),
+        _ => discover_models().iter().any(|m| m.id == entry.id),
+    }
+}
+
+static DL_ACTIVE: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+static DL_CANCEL: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+
+fn hf_url(repo: &str, file: &str) -> String {
+    format!("https://huggingface.co/{repo}/resolve/main/{file}")
+}
+
+/// Content-Length of a resolve URL after redirects; 0 when unknown.
+fn head_size(url: &str) -> u64 {
+    let out = std::process::Command::new("curl.exe")
+        .args(["-sIL", url])
+        .output();
+    let Ok(out) = out else { return 0 };
+    let text = String::from_utf8_lossy(&out.stdout);
+    text.lines()
+        .filter(|l| l.to_ascii_lowercase().starts_with("content-length:"))
+        .last()
+        .and_then(|l| l.split(':').nth(1)?.trim().parse().ok())
+        .unwrap_or(0)
+}
+
+fn emit_progress(app: &tauri::AppHandle, v: serde_json::Value) {
+    use tauri::Emitter;
+    let _ = app.emit("fasttr://model-dl", v);
+}
+
+/// Kick off a catalog download on a background thread.
+/// Progress lands on the `fasttr://model-dl` event.
+pub fn download_model(app: tauri::AppHandle, id: &str) -> Result<(), String> {
+    let entry = catalog()
+        .iter()
+        .find(|e| e.id == id)
+        .ok_or_else(|| "bilinmeyen model".to_string())?;
+    if entry_installed(entry) {
+        return Err("zaten yüklü".to_string());
+    }
+    if DL_ACTIVE.swap(true, std::sync::atomic::Ordering::SeqCst) {
+        return Err("başka bir indirme sürüyor".to_string());
+    }
+    DL_CANCEL.store(false, std::sync::atomic::Ordering::SeqCst);
+    let app2 = app.clone();
+    std::thread::spawn(move || {
+        run_download(&app2, entry);
+        DL_ACTIVE.store(false, std::sync::atomic::Ordering::SeqCst);
+    });
+    Ok(())
+}
+
+pub fn cancel_download() {
+    DL_CANCEL.store(true, std::sync::atomic::Ordering::SeqCst);
+}
+
+fn cancelled() -> bool {
+    DL_CANCEL.load(std::sync::atomic::Ordering::SeqCst)
+}
+
+fn run_download(app: &tauri::AppHandle, entry: &'static CatalogEntry) {
+    let fail = |msg: String| {
+        eprintln!("[dl] {}: {}", entry.id, msg);
+        emit_progress(
+            app,
+            serde_json::json!({"id": entry.id, "done": true, "ok": false, "error": msg}),
+        );
+    };
+    let dir = download_dir(entry.id);
+    if let Err(e) = fs::create_dir_all(&dir) {
+        return fail(format!("klasör açılamadı: {e}"));
+    }
+    // Resolve total sizes up-front so the bar is accurate end-to-end.
+    let mut sizes = Vec::with_capacity(entry.files.len());
+    let mut total: u64 = 0;
+    for (remote, _) in entry.files {
+        if cancelled() {
+            return fail("iptal edildi".to_string());
+        }
+        let s = head_size(&hf_url(entry.repo, remote));
+        sizes.push(s);
+        total += s;
+    }
+    let mut done_bytes: u64 = 0;
+    for (i, (remote, local)) in entry.files.iter().enumerate() {
+        if cancelled() {
+            return fail("iptal edildi".to_string());
+        }
+        let dest = dir.join(local);
+        let part = dir.join(format!("{local}.part"));
+        let url = hf_url(entry.repo, remote);
+        let child = std::process::Command::new("curl.exe")
+            .args(["-sL", "--fail", "-o"])
+            .arg(&part)
+            .arg(&url)
+            .spawn();
+        let mut child = match child {
+            Ok(c) => c,
+            Err(e) => return fail(format!("curl başlatılamadı: {e}")),
+        };
+        loop {
+            match child.try_wait() {
+                Ok(Some(status)) => {
+                    if !status.success() {
+                        let _ = fs::remove_file(&part);
+                        return fail(format!("indirme hatası ({remote})"));
+                    }
+                    break;
+                }
+                Ok(None) => {
+                    if cancelled() {
+                        let _ = child.kill();
+                        let _ = fs::remove_file(&part);
+                        return fail("iptal edildi".to_string());
+                    }
+                    let got = fs::metadata(&part).map(|m| m.len()).unwrap_or(0);
+                    emit_progress(
+                        app,
+                        serde_json::json!({
+                            "id": entry.id, "file": remote,
+                            "file_index": i, "file_count": entry.files.len(),
+                            "downloaded": done_bytes + got, "total": total,
+                            "done": false,
+                        }),
+                    );
+                    std::thread::sleep(std::time::Duration::from_millis(250));
+                }
+                Err(e) => return fail(format!("indirme izlenemedi: {e}")),
+            }
+        }
+        done_bytes += sizes[i].max(fs::metadata(&part).map(|m| m.len()).unwrap_or(0));
+        if let Err(e) = fs::rename(&part, &dest) {
+            return fail(format!("dosya yazılamadı: {e}"));
+        }
+    }
+    eprintln!("[dl] {} tamamlandı", entry.id);
+    emit_progress(
+        app,
+        serde_json::json!({"id": entry.id, "done": true, "ok": true}),
+    );
+}
+
+/// Remove a downloaded/installed model bundle by catalog id.
+pub fn delete_model(id: &str) -> Result<(), String> {
+    let dir = match id {
+        "voxlock-model" => find_voxlock_dir(),
+        "voice-isolator-model" => find_isolator_dir(),
+        _ => discover_models()
+            .iter()
+            .find(|m| m.id == id)
+            .map(|m| m.path.clone()),
+    };
+    match dir {
+        Some(d) => fs::remove_dir_all(&d).map_err(|e| e.to_string()),
+        None => Err("model bulunamadı".to_string()),
+    }
 }

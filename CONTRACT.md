@@ -1,4 +1,4 @@
-# fastt feature contract (backend ↔ frontend)
+# fasttr feature contract (backend ↔ frontend)
 
 ## Config JSON shape (serde defaults, all optional in file)
 
@@ -38,11 +38,11 @@ NEW:
 
 ## Events
 
-Existing: fastt://state, fastt://partial, fastt://final, fastt://level, fastt://level-mini.
+Existing: fasttr://state, fasttr://partial, fasttr://final, fasttr://level, fasttr://level-mini.
 
 NEW:
 
-- `fastt://config` — payload = the FULL config JSON, emitted on every cmd_set_config.
+- `fasttr://config` — payload = the FULL config JSON, emitted on every cmd_set_config.
   overlay.js listens and re-applies wave_theme/accent live; settings may ignore it.
 
 ## Notes
@@ -81,9 +81,9 @@ NEW:
 
 ### New events
 
-- `fastt://calibration` — payload `true`/`false` when the 6 s capture finishes.
+- `fasttr://calibration` — payload `true`/`false` when the 6 s capture finishes.
   true = profile written + live in the isolator. false = too quiet / failed.
-- `fastt://level` (existing) keeps firing during calibration — the settings UI
+- `fasttr://level` (existing) keeps firing during calibration — the settings UI
   can show a live mic meter while calibrating (note: events go to ALL windows,
   overlay included; just listen in settings too).
 
@@ -95,8 +95,8 @@ NEW:
    like "deneme alanı — sağ Ctrl ile dikte et". Keep it slim and beautiful.
 2. **Ses page: calibration section** — enrollment status exists already
    (vi-status pill). Add: "yeniden kalibre et" button → starts countdown UI
-   (6 s), ideally with a live level bar fed by fastt://level; result feedback
-   from fastt://calibration (success/failure toast or inline state). Plus a
+   (6 s), ideally with a live level bar fed by fasttr://level; result feedback
+   from fasttr://calibration (success/failure toast or inline state). Plus a
    quiet "profili sil" action with confirm-less but undoable-feeling design
    (it just re-enrolls automatically over time, so no disaster).
 3. **New sidebar category "Uygulamalar"** (icon: window/grid) — rows like the
@@ -107,3 +107,14 @@ NEW:
    odaktaki uygulamaya göre model/izolasyon otomatik değişir; sözlük kuralları
    zaten uygulama bazlı. Rows save into config.app_profiles debounced, filtering
    rows with empty app.
+
+## Model indirme (HF) kontratı
+- `cmd_model_catalog() -> [{id, kind:"stt"|"iso", label, desc, repo, approx_mb, installed}]`
+- `cmd_download_model({id}) -> Result<(),String>` — tek seferde bir indirme
+- `cmd_cancel_download()`
+- `cmd_delete_model({id}) -> Result<(),String>`
+- Event `fasttr://model-dl` payload:
+  - ilerleme: `{id, file, file_index, file_count, downloaded, total, done:false}`
+  - bitiş: `{id, done:true, ok:true}` veya `{id, done:true, ok:false, error}`
+- İndirilenler `%APPDATA%/fasttr/models/<id>/` altına iner; resolver'lar orayı tarar.
+- Aktif seçimler: STT için `config.model = id`; izolasyon için `config.isolation_engine` ∈ {"off","voxlock","isolator"} — voxlock ↔ "voxlock-model", isolator ↔ "voice-isolator-model" eşlemesi.

@@ -65,7 +65,7 @@ fn main() {
     if std::env::args().any(|a| a == "--dentest") {
         std::process::exit(selftest::run_denoiser_test());
     }
-    // Headless pipeline validation: `fastt --selftest [wav] [model_id]`
+    // Headless pipeline validation: `fasttr --selftest [wav] [model_id]`
     if std::env::args().any(|a| a == "--selftest") {
         let rest: Vec<String> = std::env::args()
             .skip_while(|a| a != "--selftest")
@@ -147,9 +147,13 @@ fn main() {
             cmd_start_calibration,
             cmd_clear_enrollment,
             cmd_test_session,
+            cmd_model_catalog,
+            cmd_download_model,
+            cmd_cancel_download,
+            cmd_delete_model,
         ])
         .run(tauri::generate_context!())
-        .expect("error while running fastt");
+        .expect("error while running fasttr");
 }
 
 /// Polls the foreground window; when the focused app changes (and we're idle),
@@ -240,16 +244,16 @@ fn start_engine(
         for ev in ev_rx {
             match ev {
                 EngineEvent::Partial(text) => {
-                    emit_overlay(&app, "fastt://partial", text);
+                    emit_overlay(&app, "fasttr://partial", text);
                 }
                 EngineEvent::Level(v) => {
-                    emit_overlay(&app, "fastt://level", v);
+                    emit_overlay(&app, "fasttr://level", v);
                 }
                 EngineEvent::Final(text) => {
                     handle_final(&app, &shared, text);
                 }
                 EngineEvent::CalibrationDone(ok) => {
-                    let _ = app.emit("fastt://calibration", ok);
+                    let _ = app.emit("fasttr://calibration", ok);
                 }
                 EngineEvent::ModelReady(res) => {
                     if res.is_ok() {
@@ -257,7 +261,7 @@ fn start_engine(
                         eprintln!("[engine] model hazır");
                     } else if let Err(e) = res {
                         eprintln!("[engine] model yüklenemedi: {e}");
-                        emit_overlay(&app, "fastt://error", format!("model yüklenemedi: {e}"));
+                        emit_overlay(&app, "fasttr://error", format!("model yüklenemedi: {e}"));
                     }
                 }
             }
@@ -291,7 +295,7 @@ fn spawn_hotkey_dispatcher(
                                 toggled: true,
                             };
                             drop(st);
-                            emit_overlay(&app, "fastt://hint", "durdurmak için tekrar bas".to_string());
+                            emit_overlay(&app, "fasttr://hint", "durdurmak için tekrar bas".to_string());
                         } else {
                             *st = RecState::Finalizing;
                             shared.session_toggled.store(false, Ordering::SeqCst);
@@ -314,7 +318,7 @@ fn spawn_hotkey_dispatcher(
                     if let Some(tx) = shared.engine_cmd.lock().as_ref() {
                         let _ = tx.send(EngineCommand::CancelSession);
                     }
-                    emit_overlay(&app, "fastt://state", "hidden".to_string());
+                    emit_overlay(&app, "fasttr://state", "hidden".to_string());
                     hide_overlay(&app, &shared);
                 }
                 _ => {}
@@ -385,10 +389,10 @@ fn begin_recording(app: &AppHandle, shared: &Arc<Shared>) {
     winfx::set_opacity(1.0);
     winfx::set_visible(true);
     show_overlay(app);
-    emit_overlay(app, "fastt://state", "listening".to_string());
-    emit_overlay(app, "fastt://partial", String::new());
+    emit_overlay(app, "fasttr://state", "listening".to_string());
+    emit_overlay(app, "fasttr://partial", String::new());
     let fg = foreground_exe();
-    eprintln!("[fastt] kayıt başladı — önplan: {}", if fg.is_empty() { "?" } else { &fg });
+    eprintln!("[fasttr] kayıt başladı — önplan: {}", if fg.is_empty() { "?" } else { &fg });
     *shared.session_app.lock() = fg.clone();
     shared.session_toggled.store(false, Ordering::SeqCst);
     if let Some(tx) = shared.engine_cmd.lock().as_ref() {
@@ -400,33 +404,33 @@ fn finish_recording(app: &AppHandle, shared: &Arc<Shared>) {
     if shared.config.lock().sounds {
         sounds::play_stop();
     }
-    emit_overlay(app, "fastt://state", "finalizing".to_string());
+    emit_overlay(app, "fasttr://state", "finalizing".to_string());
     if let Some(tx) = shared.engine_cmd.lock().as_ref() {
         let _ = tx.send(EngineCommand::StopSession);
     }
 }
 
 fn handle_final(app: &AppHandle, shared: &Arc<Shared>, text: String) {
-    eprintln!("[fastt] final: {} → {}", text.chars().take(50).collect::<String>(), shared.session_app.lock());
+    eprintln!("[fasttr] final: {} → {}", text.chars().take(50).collect::<String>(), shared.session_app.lock());
     {
         let mut st = shared.state.lock();
         *st = RecState::Idle;
     }
     hotkey::SESSION_ACTIVE.store(false, Ordering::SeqCst);
     if text.trim().is_empty() {
-        emit_overlay(app, "fastt://state", "hidden".to_string());
+        emit_overlay(app, "fasttr://state", "hidden".to_string());
         hide_overlay(app, shared);
         return;
     }
     if text.trim().is_empty() {
         // Empty final (session never produced text, e.g. recognizer was
         // mid-rebuild) — just settle back to idle, no paste, no flash.
-        emit_overlay(app, "fastt://state", "hidden".to_string());
+        emit_overlay(app, "fasttr://state", "hidden".to_string());
         hide_overlay(app, shared);
         return;
     }
-    emit_overlay(app, "fastt://final", text.clone());
-    emit_overlay(app, "fastt://state", "inserting".to_string());
+    emit_overlay(app, "fasttr://final", text.clone());
+    emit_overlay(app, "fasttr://state", "inserting".to_string());
 
     // Voice commands: hold-mode utterances that ARE a command execute instead
     // of pasting. Normalised exact match — trim, lowercase, no trailing punct.
@@ -438,7 +442,7 @@ fn handle_final(app: &AppHandle, shared: &Arc<Shared>, text: String) {
     let commands_on = shared.config.lock().voice_commands;
     let was_toggled = shared.session_toggled.load(Ordering::SeqCst);
     if commands_on && !was_toggled && norm == "geri al" {
-        eprintln!("[fastt] sesli komut: geri al");
+        eprintln!("[fasttr] sesli komut: geri al");
         let app = app.clone();
         let shared = shared.clone();
         thread::spawn(move || {
@@ -447,7 +451,7 @@ fn handle_final(app: &AppHandle, shared: &Arc<Shared>, text: String) {
                 sounds::play_done();
             }
             thread::sleep(Duration::from_millis(450));
-            emit_overlay(&app, "fastt://state", "hidden".to_string());
+            emit_overlay(&app, "fasttr://state", "hidden".to_string());
             hide_overlay(&app, &shared);
         });
         return;
@@ -456,15 +460,15 @@ fn handle_final(app: &AppHandle, shared: &Arc<Shared>, text: String) {
     let restore = shared.config.lock().restore_clipboard;
     let session_app = shared.session_app.lock().clone();
     log_history(&session_app, &text);
-    if session_app == "fastt.exe" {
+    if session_app == "fasttr.exe" {
         // Self-targeted session (settings test strip): the frontend inserts
-        // the text itself via fastt://test-final — a SendInput paste would
+        // the text itself via fasttr://test-final — a SendInput paste would
         // land on whatever element happens to be focused.
-        let _ = app.emit("fastt://test-final", text);
+        let _ = app.emit("fasttr://test-final", text);
         if shared.config.lock().sounds {
             sounds::play_done();
         }
-        emit_overlay(app, "fastt://state", "hidden".to_string());
+        emit_overlay(app, "fasttr://state", "hidden".to_string());
         hide_overlay(app, shared);
         return;
     }
@@ -476,7 +480,7 @@ fn handle_final(app: &AppHandle, shared: &Arc<Shared>, text: String) {
             sounds::play_done();
         }
         thread::sleep(Duration::from_millis(650));
-        emit_overlay(&app, "fastt://state", "hidden".to_string());
+        emit_overlay(&app, "fasttr://state", "hidden".to_string());
         hide_overlay(&app, &shared);
     });
 }
@@ -518,7 +522,7 @@ fn log_history(app: &str, text: &str) {
 
 fn build_overlay_window(app: &AppHandle) {
     let win = WebviewWindowBuilder::new(app, "overlay", WebviewUrl::App("index.html".into()))
-        .title("fastt")
+        .title("fasttr")
         .transparent(true)
         .decorations(false)
         .always_on_top(true)
@@ -738,9 +742,9 @@ fn build_tray(app: &AppHandle) -> Result<(), Box<dyn std::error::Error>> {
     let icon = tauri::image::Image::from_bytes(include_bytes!("../icons/tray.png"))
         .unwrap_or_else(|_| app.default_window_icon().unwrap().clone());
 
-    TrayIconBuilder::with_id("fastt-tray")
+    TrayIconBuilder::with_id("fasttr-tray")
         .icon(icon)
-        .tooltip("fastt — sesli yazma")
+        .tooltip("fasttr — sesli yazma")
         .menu(&menu)
         .on_menu_event(|app, event| match event.id().as_ref() {
             "settings" => open_settings(app),
@@ -758,7 +762,7 @@ fn open_settings(app: &AppHandle) {
         return;
     }
     let _ = WebviewWindowBuilder::new(app, "settings", WebviewUrl::App("settings.html".into()))
-        .title("fastt ayarlar")
+        .title("fasttr ayarlar")
         .decorations(true)
         .resizable(true)
         .inner_size(780.0, 620.0)
@@ -858,7 +862,7 @@ fn cmd_set_config(
     let need_relayout = config.overlay_position != shared.config.lock().overlay_position;
 
     // Push the full config so overlay/any listener can restyle live.
-    let _ = app.emit("fastt://config", config.clone());
+    let _ = app.emit("fasttr://config", config.clone());
 
     let mini_now = config.overlay_mode == "mini";
     *shared.config.lock() = config;
@@ -980,6 +984,39 @@ fn cmd_test_session(shared: tauri::State<'_, Arc<Shared>>, start: bool) {
 }
 
 #[tauri::command]
+fn cmd_model_catalog() -> Vec<serde_json::Value> {
+    models::catalog()
+        .iter()
+        .map(|e| {
+            serde_json::json!({
+                "id": e.id,
+                "kind": e.kind,
+                "label": e.label,
+                "desc": e.desc,
+                "repo": e.repo,
+                "approx_mb": e.approx_mb,
+                "installed": models::entry_installed(e),
+            })
+        })
+        .collect()
+}
+
+#[tauri::command]
+fn cmd_download_model(app: AppHandle, id: String) -> Result<(), String> {
+    models::download_model(app, &id)
+}
+
+#[tauri::command]
+fn cmd_cancel_download() {
+    models::cancel_download();
+}
+
+#[tauri::command]
+fn cmd_delete_model(id: String) -> Result<(), String> {
+    models::delete_model(&id)
+}
+
+#[tauri::command]
 fn cmd_vk_label_list() -> Vec<(u16, String)> {
     // Curated keys that make sense as a global dictation hotkey.
     let vks: &[u16] = &[
@@ -1015,7 +1052,7 @@ fn apply_startup_registry(enable: bool) {
         )
         .is_ok()
         {
-            let value_name = w!("fastt");
+            let value_name = w!("fasttr");
             if enable {
                 if let Ok(exe) = std::env::current_exe() {
                     let path = exe.to_string_lossy().to_string();

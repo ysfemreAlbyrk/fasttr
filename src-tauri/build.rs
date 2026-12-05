@@ -34,7 +34,7 @@ fn sherpa_lib_dir(project_root: &Path) -> PathBuf {
 }
 
 /// Copy runtime DLLs next to the final executable so load-time linking works.
-/// OUT_DIR looks like target/<profile>/build/fastt-<hash>/out — the exe lands
+/// OUT_DIR looks like target/<profile>/build/fasttr-<hash>/out — the exe lands
 /// in target/<profile>, three levels up from `out`.
 fn copy_dlls_next_to_exe(project_root: &Path) {
     let out_dir = PathBuf::from(env::var("OUT_DIR").unwrap());

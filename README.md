@@ -1,0 +1,82 @@
+<p align="center">
+  <img src="src-tauri/icons/icon.png" width="96" alt="fasttr" />
+</p>
+
+<h1 align="center">fasttr</h1>
+
+<p align="center">
+  Windows için tamamen <b>yerel</b> çalışan Türkçe bas-konuş dikte uygulaması.<br/>
+  Tuşa bas, konuş, bırak — metin odaklanmış uygulamaya yapışır.<br/>
+  <sub>fully local Turkish push-to-talk dictation for Windows</sub>
+</p>
+
+<p align="center">
+  <img src="docs/overlay-bars.webp" alt="bars temalı overlay" />
+</p>
+
+## Neler var
+
+- **Bas-konuş ya da dokun-konuş** — yapılandırılabilir global kısayol; kısa dokunuş toggle moduna geçer
+- **Tamamen çevrimdışı** — streaming sherpa-onnx zipformer transducer; hiçbir ses verisi cihazdan çıkmaz
+- **Canlı overlay kapsülü** — konuşurken dalga formu, kısmi transkript ve durum; 9 noktaya konumlandırılabilir, imlecin bulunduğu monitörü takip eder
+- **İki dalga teması** — klasik `bars` ve fizik tabanlı `string` (gerilmiş tel gibi titrer, harmonik sönümlenir)
+
+<p align="center">
+  <img src="docs/overlay-string.webp" alt="string temalı overlay" />
+</p>
+
+- **Kişisel sözlük** — iki tür kural:
+  - *kelime*: decoder seviyesinde hotword biasing — modelin bilmediği isimleri/terimleri duymaya yatkınlaştırır
+  - *değiştirme*: tutarlı telaffuz farklarını düzeltir (`merchleyelim → merge'leyelim`), uygulamaya özel kural desteğiyle
+- **Sesli komutlar** — hold modunda tek söylemle `geri al` → Ctrl+Z
+- **Transkript geçmişi** — aranabilir günlük, tıkla-kopyala
+- **Uygulama profilleri** — odaktaki uygulamaya göre model + izolasyon motoru değişimi (arka planda önyükleme)
+- **Ses izolasyonu** — kayıt öncesi hedef-konuşmacı ayıklama; iki motor: **Voice Isolator** (hafif, önerilen) ve **VoxLock**
+- **Ses kalibrasyonu** — 6 saniyelik kayıtla kişisel ses profili; profil yeniden oluşturulabilir/silinebilir
+- **Model yöneticisi** — STT ve izolasyon modelleri uygulama içinden Hugging Face'den indirilir
+- **Tema** — vurgu rengi (hue + beyaz/siyah), overlay modu (full/mini), pozisyon ızgarası
+
+## Modeller
+
+Hiçbir model dosyası repoda yok — ilk kurulumda uygulama içi **Modeller** sayfasından indirilir:
+
+| Model | Tür | Kaynak | Boyut |
+|---|---|---|---|
+| Turkish STT 66M v2 | konuşma tanıma | [mihuai/turkish-stt-66m-v2](https://huggingface.co/mihuai/turkish-stt-66m-v2) | ~72 MB |
+| Turkish STT Devs | konuşma tanıma | [mihuai/turkish-stt-devs](https://huggingface.co/mihuai/turkish-stt-devs) | ~72 MB |
+| Voice Isolator | ses izolasyonu | [Scicom-intl/voice-isolator-cpu](https://huggingface.co/Scicom-intl/voice-isolator-cpu) | ~28 MB |
+| VoxLock | ses izolasyonu | [arbazsiddiqui/voxlock](https://huggingface.co/arbazsiddiqui/voxlock) | ~79 MB |
+
+İndirilenler `%APPDATA%/fasttr/models/` altına yerleşir.
+
+## Kaynak kodla çalıştırma
+
+Gereksinimler: Rust toolchain, Windows 10/11.
+
+```bash
+cd src-tauri
+cargo run
+```
+
+`sherpa-onnx` native bağımlılıkları `deps/` altında repoya dahildir (build script oradan kopyalar).
+
+## Mimari
+
+Rust + Tauri 2.x. Üç ana iş parçacığı:
+
+- **hook thread** — `WH_KEYBOARD_LL` global kısayol, swallow destekli
+- **audio thread** — cpal capture → ring buffer → engine
+- **engine thread** — sherpa-onnx streaming recognizer (hotwords, per-app model swap, kalibrasyon) + opsiyonel ses izolasyonu (Rust port'u: STFT + streaming KV-transformer + overlap-add)
+
+Metin enjeksiyonu panoya yaz + `SendInput` Ctrl+V — her uygulamada çalışır.
+
+## Gizlilik
+
+Her şey cihazda: model ağırlıkları, ses profili (`voice-enrollment.bin`), transkript geçmişi (`%APPDATA%/fasttr/`). Tek ağ trafiği, sen istediğinde Hugging Face'den model indirmek.
+
+## Teşekkür
+
+- [k2-fsa/sherpa-onnx](https://github.com/k2-fsa/sherpa-onnx) — streaming STT runtime
+- [mihuai](https://huggingface.co/mihuai) — Türkçe zipformer modelleri
+- [Scicom-intl](https://huggingface.co/Scicom-intl) — voice-isolator-cpu
+- [arbazsiddiqui/voxlock](https://huggingface.co/arbazsiddiqui/voxlock) — VoxLock

@@ -1,4 +1,4 @@
-/* fastt settings — sidebar layout. load, edit, persist via tauri commands. */
+/* fasttr settings — sidebar layout. load, edit, persist via tauri commands. */
 
 (function () {
   const core = window.__TAURI__ && window.__TAURI__.core;
@@ -683,7 +683,7 @@
     raf: 0,       // interval handle for the tick loop
     startT: 0,
     lastT: 0,
-    raw: 0,       // latest fastt://level payload
+    raw: 0,       // latest fasttr://level payload
     lvl: 0,       // smoothed display level
     segs: [],
     fallback: 0,
@@ -811,8 +811,8 @@
 
   function listenCalibEvents() {
     if (!evt || !evt.listen) return;
-    evt.listen('fastt://calibration', (ev) => onCalibResult(!!ev.payload));
-    evt.listen('fastt://level', (ev) => {
+    evt.listen('fasttr://calibration', (ev) => onCalibResult(!!ev.payload));
+    evt.listen('fasttr://level', (ev) => {
       const v = Number(ev.payload);
       if (!isNaN(v)) calib.raw = v;
     });
@@ -904,11 +904,11 @@
   function listenTestFinal() {
     if (!evt || !evt.listen) return;
     // Overlay state doubles as the strip's recording glow.
-    evt.listen('fastt://state', (ev) => {
+    evt.listen('fasttr://state', (ev) => {
       const strip = el('teststrip');
       if (strip) strip.classList.toggle('rec', ev.payload === 'listening');
     });
-    evt.listen('fastt://test-final', (ev) => {
+    evt.listen('fasttr://test-final', (ev) => {
       const inp = el('test-input');
       const text = String((ev && ev.payload) || '');
       if (!inp || !text) return;
