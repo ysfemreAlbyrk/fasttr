@@ -36,6 +36,10 @@
 - **Model yöneticisi** — STT ve izolasyon modelleri uygulama içinden Hugging Face'den indirilir
 - **Tema** — vurgu rengi (hue + beyaz/siyah), overlay modu (full/mini), pozisyon ızgarası
 
+<p align="center">
+  <img src="docs/settings-modeller.webp" alt="modeller sayfası" width="760" />
+</p>
+
 ## Modeller
 
 Hiçbir model dosyası repoda yok — ilk kurulumda uygulama içi **Modeller** sayfasından indirilir:

@@ -1165,6 +1165,282 @@ input[type="range"]::-webkit-slider-thumb:hover { transform: scale(1.15); }
   border-color: hsl(var(--hue) 70% 55% / 0.5);
 }
 
+/* ------------------------------------------------------------------ models */
+
+.mdl-list {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.mdl {
+  background: var(--surface-2);
+  border: 1px solid var(--line);
+  border-radius: 11px;
+  padding: 11px 12px;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  animation: rise 0.3s var(--ease-out);
+  transition: border-color 0.2s var(--ease-out), box-shadow 0.3s var(--ease-out);
+}
+
+.mdl:hover { border-color: hsl(0 0% 100% / 0.11); }
+
+/* a card that is mid-download glows faintly with the accent */
+.mdl.dl {
+  border-color: hsl(var(--hue) 70% 55% / 0.3);
+  box-shadow:
+    inset 0 0 0 1px hsl(var(--hue) 80% 58% / 0.08),
+    0 0 22px -10px hsl(var(--hue) 85% 55% / 0.4);
+}
+
+.mdl-top {
+  display: flex;
+  align-items: flex-start;
+  gap: 11px;
+}
+
+.mdl-tile {
+  width: 34px;
+  height: 34px;
+  flex: none;
+  border-radius: 10px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  color: hsl(var(--hue) 68% 66% / 0.85);
+  background: linear-gradient(150deg, hsl(var(--hue) 80% 55% / 0.1), hsl(var(--hue) 80% 50% / 0.04));
+  border: 1px solid hsl(var(--hue) 70% 55% / 0.17);
+}
+
+.mdl-tile svg { width: 16px; height: 16px; }
+
+.mdl-body {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  padding-top: 1px;
+}
+
+.mdl-names {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  flex-wrap: wrap;
+}
+
+.mdl-name {
+  font-size: 13px;
+  font-weight: 600;
+  letter-spacing: 0.01em;
+}
+
+.mdl-size {
+  font-size: 10px;
+  font-weight: 600;
+  letter-spacing: 0.05em;
+  font-variant-numeric: tabular-nums;
+  color: var(--ink-faint);
+  background: hsl(0 0% 100% / 0.045);
+  border: 1px solid hsl(0 0% 100% / 0.07);
+  border-radius: 20px;
+  padding: 1.5px 8px 2px;
+}
+
+.mdl-tag {
+  font-size: 9px;
+  font-weight: 700;
+  letter-spacing: 0.09em;
+  text-transform: uppercase;
+  border-radius: 20px;
+  padding: 2px 8px 2.5px;
+}
+
+.mdl-tag.ok {
+  color: hsl(152 55% 66%);
+  background: hsl(152 70% 45% / 0.12);
+  border: 1px solid hsl(152 65% 50% / 0.28);
+}
+
+.mdl-tag.act {
+  color: hsl(var(--hue) 85% 72%);
+  background: hsl(var(--hue) 85% 55% / 0.14);
+  border: 1px solid hsl(var(--hue) 80% 58% / 0.35);
+}
+
+.mdl-desc {
+  font-size: 11.5px;
+  line-height: 1.45;
+  color: var(--ink-dim);
+}
+
+.mdl-repo {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  font-size: 10.5px;
+  letter-spacing: 0.01em;
+  color: var(--ink-faint);
+  font-family: "Cascadia Mono", "Cascadia Code", Consolas, monospace;
+}
+
+.mdl-repo svg { width: 10px; height: 10px; flex: none; opacity: 0.7; }
+
+.mdl-side {
+  flex: none;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding-top: 3px;
+}
+
+.mdl-btn {
+  background: var(--surface-3);
+  border: 1px solid var(--line);
+  color: var(--ink-dim);
+  border-radius: 9px;
+  padding: 6px 12px;
+  font: inherit;
+  font-size: 12px;
+  font-weight: 600;
+  letter-spacing: 0.01em;
+  cursor: pointer;
+  transition: all 0.18s var(--ease-out);
+}
+
+.mdl-btn:hover {
+  color: var(--ink);
+  border-color: hsl(0 0% 100% / 0.16);
+}
+
+.mdl-btn.accent {
+  background: linear-gradient(150deg, hsl(var(--hue) 85% 58% / 0.16), hsl(var(--hue) 85% 50% / 0.07));
+  border-color: hsl(var(--hue) 85% 58% / 0.35);
+  color: hsl(var(--hue) 88% 73%);
+}
+
+.mdl-btn.accent:hover {
+  border-color: hsl(var(--hue) 85% 58% / 0.65);
+  background: linear-gradient(150deg, hsl(var(--hue) 85% 58% / 0.24), hsl(var(--hue) 85% 50% / 0.12));
+  box-shadow: 0 4px 14px -6px hsl(var(--hue) 85% 55% / 0.4);
+  transform: translateY(-1px);
+}
+
+.mdl-btn.danger {
+  background: transparent;
+  border-color: transparent;
+  color: var(--ink-faint);
+  font-weight: 550;
+  padding: 6px 9px;
+}
+
+.mdl-btn.danger:hover {
+  color: hsl(8 85% 68%);
+  background: hsl(8 80% 55% / 0.1);
+  border-color: transparent;
+}
+
+.mdl-btn:disabled {
+  opacity: 0.4;
+  cursor: default;
+  transform: none;
+  box-shadow: none;
+}
+
+/* inline two-step delete confirm */
+.mdl-confirm {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  animation: rise 0.2s var(--ease-out);
+}
+
+.mdl-confirm > span {
+  font-size: 10.5px;
+  color: hsl(8 75% 68%);
+  letter-spacing: 0.02em;
+}
+
+.mdl-btn.yes {
+  border-color: hsl(8 80% 58% / 0.5);
+  color: hsl(8 85% 70%);
+  background: hsl(8 80% 55% / 0.12);
+}
+
+.mdl-btn.yes:hover {
+  background: hsl(8 80% 55% / 0.2);
+  border-color: hsl(8 80% 58% / 0.7);
+  color: hsl(8 90% 78%);
+}
+
+/* download progress block under the card's top row */
+
+.mdl-dl {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding-top: 9px;
+  border-top: 1px solid hsl(0 0% 100% / 0.05);
+}
+
+.mdl-dl-meta {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+}
+
+.mdl-file {
+  font-size: 10.5px;
+  color: var(--ink-faint);
+  font-family: "Cascadia Mono", "Cascadia Code", Consolas, monospace;
+  letter-spacing: 0.01em;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.mdl-file em { font-style: normal; color: var(--ink-dim); }
+
+.mdl-pct {
+  flex: none;
+  font-size: 10.5px;
+  font-weight: 650;
+  font-variant-numeric: tabular-nums;
+  letter-spacing: 0.02em;
+  color: hsl(var(--hue) 75% 72%);
+}
+
+.mdl-track {
+  height: 3px;
+  border-radius: 2px;
+  background: hsl(0 0% 100% / 0.06);
+  overflow: hidden;
+}
+
+.mdl-fill {
+  height: 100%;
+  width: 0%;
+  border-radius: 2px;
+  background: linear-gradient(90deg, hsl(var(--hue) 88% 60%), hsl(calc(var(--hue) + 22) 88% 56%));
+  box-shadow: 0 0 8px hsl(var(--hue) 90% 55% / 0.45);
+  transition: width 0.3s var(--ease-out);
+}
+
+/* unknown total — a sliding pulse instead of a frozen bar */
+.mdl-fill.indet {
+  width: 34%;
+  animation: mdl-slide 1.15s ease-in-out infinite alternate;
+}
+
+@keyframes mdl-slide {
+  from { margin-left: 0; }
+  to   { margin-left: 66%; }
+}
+
 /* ------------------------------------------------------------------ empty */
 
 .empty {
@@ -1369,6 +1645,7 @@ input[type="range"]::-webkit-slider-thumb:hover { transform: scale(1.15); }
 #enroll-clear:focus-visible,
 select:focus-visible,
 .pos-dot:focus-visible,
+.mdl-btn:focus-visible,
 .wave-card:focus-visible {
   outline: 2px solid hsl(var(--hue) 90% 62% / 0.55);
   outline-offset: 2px;

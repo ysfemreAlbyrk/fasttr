@@ -49,6 +49,14 @@
           </svg>
           <span>Ses</span>
         </button>
+        <button class="nav-item" data-cat="modeller">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round">
+            <path d="M12 4.6l7.4 3.7L12 12l-7.4-3.7L12 4.6z"/>
+            <path d="M4.6 12l7.4 3.7 7.4-3.7"/>
+            <path d="M4.6 15.7L12 19.4l7.4-3.7"/>
+          </svg>
+          <span>Modeller</span>
+        </button>
         <button class="nav-item" data-cat="sozluk">
           <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round">
             <path d="M12 6.5C10.2 5 7.4 4.6 4.5 5.2v12c2.9-.6 5.7-.2 7.5 1.3 1.8-1.5 4.6-1.9 7.5-1.3v-12c-2.9-.6-5.7-.2-7.5 1.3z"/>
@@ -273,6 +281,20 @@
             <p class="calib-state" id="calib-state">doğal konuş — ne söylediğin önemli değil</p>
           </div>
           <p class="calib-err" id="calib-err" hidden>çok sessizdi — tekrar dene</p>
+        </section>
+      </div>
+
+      <!-- ================================================================= Modeller -->
+      <div class="cat" id="cat-modeller">
+        <section>
+          <h2>Konuşma tanıma</h2>
+          <p class="desc dim">sesi metne çeviren yerel model — indirdikten sonra <em>kullan</em> ile seç</p>
+          <div class="mdl-list" id="mdl-stt"></div>
+        </section>
+        <section>
+          <h2>Ses izolasyonu</h2>
+          <p class="desc dim">yalnızca <em>senin</em> sesini geçiren yardımcı motorlar — hangisinin çalıştığını <em>ses</em> sayfasından seçersin</p>
+          <div class="mdl-list" id="mdl-iso"></div>
         </section>
       </div>
 

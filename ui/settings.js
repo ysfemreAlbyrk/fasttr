@@ -172,6 +172,292 @@
       : 'ses profili henüz yok — ilk diktelerinde oluşacak';
   }
 
+  // ---------------------------------------------------------- model catalog
+
+  let modelCatalog = [];
+  let dlState = null;       // in-flight download {id, file, file_index, file_count, downloaded, total}
+  let dlCancelReq = false;  // user pressed iptal — the next done event is not an error
+
+  const ISO_ENGINE_OF = {
+    'voxlock-model': 'voxlock',
+    'voice-isolator-model': 'isolator',
+  };
+
+  const MDL_ICONS = {
+    stt: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round"><path d="M4 10v4M8 7.5v9M12 4.5v15M16 8v8M20 10.5v3"/></svg>',
+    iso: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><path d="M12 4l6.4 2.3v4.4c0 4.2-2.7 7.2-6.4 8.8-3.7-1.6-6.4-4.6-6.4-8.8V6.3L12 4z"/><path d="M8.6 12h1.4l.9-2.1 1.5 4.2.9-2.1h1.1"/></svg>',
+  };
+
+  function fmtMB(bytes) {
+    if (!bytes || bytes <= 0) return '0';
+    return (bytes / 1048576).toFixed(1);
+  }
+
+  function modelIsActive(m) {
+    if (m.kind === 'stt') return config.model === m.id;
+    return config.isolation_engine === ISO_ENGINE_OF[m.id];
+  }
+
+  function mdlBtn(cls, label) {
+    const b = document.createElement('button');
+    b.className = 'mdl-btn' + (cls ? ' ' + cls : '');
+    b.textContent = label;
+    return b;
+  }
+
+  function fillModelActions(side, m, dl) {
+    side.innerHTML = '';
+    if (dl) {
+      const cancel = mdlBtn('', 'iptal');
+      cancel.addEventListener('click', () => {
+        dlCancelReq = true;
+        inv('cmd_cancel_download');
+      });
+      side.appendChild(cancel);
+      return;
+    }
+    if (!m.installed) {
+      const b = mdlBtn('accent', 'indir');
+      if (dlState) { b.disabled = true; b.title = 'tek seferde bir indirme'; }
+      b.addEventListener('click', () => startModelDownload(m));
+      side.appendChild(b);
+      return;
+    }
+    if (m.kind === 'stt' && !modelIsActive(m)) {
+      const use = mdlBtn('accent', 'kullan');
+      use.addEventListener('click', () => {
+        config.model = m.id;
+        save();
+        renderModels();       // keep the ses page picker in sync
+        renderModelCatalog();
+        toast((m.label || m.id) + ' etkin');
+      });
+      side.appendChild(use);
+    }
+    const del = mdlBtn('danger', 'sil');
+    del.addEventListener('click', () => armModelDelete(side, m));
+    side.appendChild(del);
+  }
+
+  function armModelDelete(side, m) {
+    side.innerHTML = '';
+    const box = document.createElement('div');
+    box.className = 'mdl-confirm';
+    const q = document.createElement('span');
+    q.textContent = 'silinsin mi?';
+    const yes = mdlBtn('yes', 'sil');
+    const no = mdlBtn('', 'vazgeç');
+    yes.addEventListener('click', async () => {
+      await inv('cmd_delete_model', { id: m.id });
+      // deleting the model ses uses — fall back to auto-pick
+      if (m.kind === 'stt' && config.model === m.id) {
+        config.model = '';
+        save();
+      }
+      renderModels();
+      refreshModelCatalog();
+      toast((m.label || m.id) + ' silindi');
+    });
+    no.addEventListener('click', () => fillModelActions(side, m, null));
+    box.appendChild(q);
+    box.appendChild(yes);
+    box.appendChild(no);
+    side.appendChild(box);
+    // unconfirmed deletes revert quietly
+    setTimeout(() => {
+      if (box.isConnected) fillModelActions(side, m, dlState && dlState.id === m.id ? dlState : null);
+    }, 4000);
+  }
+
+  function updateDlBlock(dl) {
+    if (!dl || !dlState) return;
+    const file = dl.querySelector('.mdl-file');
+    const pct = dl.querySelector('.mdl-pct');
+    const fill = dl.querySelector('.mdl-fill');
+    if (file) {
+      const em = document.createElement('em');
+      em.textContent = dlState.file || 'dosya hazırlanıyor…';
+      file.innerHTML = '';
+      file.appendChild(em);
+      if (dlState.file_count > 1) {
+        file.appendChild(document.createTextNode(' · ' + dlState.file_index + '/' + dlState.file_count));
+      }
+    }
+    if (dlState.total > 0) {
+      const p = Math.min(100, (dlState.downloaded / dlState.total) * 100);
+      if (pct) pct.textContent = '%' + Math.round(p) + ' · ' + fmtMB(dlState.downloaded) + ' / ' + fmtMB(dlState.total) + ' MB';
+      if (fill) {
+        fill.classList.remove('indet');
+        fill.style.width = p.toFixed(1) + '%';
+      }
+    } else {
+      if (pct) pct.textContent = fmtMB(dlState.downloaded) + ' MB';
+      if (fill) fill.classList.add('indet');
+    }
+  }
+
+  function buildDlBlock() {
+    const dl = document.createElement('div');
+    dl.className = 'mdl-dl';
+    const meta = document.createElement('div');
+    meta.className = 'mdl-dl-meta';
+    const file = document.createElement('span');
+    file.className = 'mdl-file';
+    const pct = document.createElement('span');
+    pct.className = 'mdl-pct';
+    meta.appendChild(file);
+    meta.appendChild(pct);
+    const track = document.createElement('div');
+    track.className = 'mdl-track';
+    const fill = document.createElement('div');
+    fill.className = 'mdl-fill';
+    track.appendChild(fill);
+    dl.appendChild(meta);
+    dl.appendChild(track);
+    updateDlBlock(dl);
+    return dl;
+  }
+
+  function buildModelCard(m) {
+    const card = document.createElement('div');
+    card.className = 'mdl';
+    card.dataset.id = m.id;
+    if (m.installed) card.classList.add('installed');
+    const dl = dlState && dlState.id === m.id ? dlState : null;
+    if (dl) card.classList.add('dl');
+
+    const top = document.createElement('div');
+    top.className = 'mdl-top';
+
+    const tile = document.createElement('div');
+    tile.className = 'mdl-tile';
+    tile.innerHTML = MDL_ICONS[m.kind] || MDL_ICONS.stt;
+    top.appendChild(tile);
+
+    const body = document.createElement('div');
+    body.className = 'mdl-body';
+
+    const names = document.createElement('div');
+    names.className = 'mdl-names';
+    const nm = document.createElement('span');
+    nm.className = 'mdl-name';
+    nm.textContent = m.label || m.id;
+    names.appendChild(nm);
+    if (m.approx_mb) {
+      const sz = document.createElement('span');
+      sz.className = 'mdl-size';
+      sz.textContent = '~' + m.approx_mb + ' MB';
+      names.appendChild(sz);
+    }
+    if (m.installed) {
+      const t = document.createElement('span');
+      t.className = 'mdl-tag ok';
+      t.textContent = 'yüklü';
+      names.appendChild(t);
+    }
+    if (m.installed && modelIsActive(m)) {
+      const t = document.createElement('span');
+      t.className = 'mdl-tag act';
+      t.textContent = 'aktif';
+      names.appendChild(t);
+    }
+    body.appendChild(names);
+
+    if (m.desc) {
+      const d = document.createElement('p');
+      d.className = 'mdl-desc';
+      d.textContent = m.desc;
+      body.appendChild(d);
+    }
+    if (m.repo) {
+      const r = document.createElement('span');
+      r.className = 'mdl-repo';
+      r.innerHTML = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M7 17L17 7M9 7h8v8"/></svg>';
+      r.appendChild(document.createTextNode(m.repo));
+      body.appendChild(r);
+    }
+    top.appendChild(body);
+
+    const side = document.createElement('div');
+    side.className = 'mdl-side';
+    fillModelActions(side, m, dl);
+    top.appendChild(side);
+    card.appendChild(top);
+
+    if (dl) card.appendChild(buildDlBlock());
+    return card;
+  }
+
+  function renderModelCatalog() {
+    const stt = el('mdl-stt');
+    const iso = el('mdl-iso');
+    if (!stt || !iso) return;
+    stt.innerHTML = '';
+    iso.innerHTML = '';
+    for (const m of modelCatalog) {
+      const card = buildModelCard(m);
+      (m.kind === 'iso' ? iso : stt).appendChild(card);
+    }
+  }
+
+  async function refreshModelCatalog() {
+    const c = await inv('cmd_model_catalog');
+    modelCatalog = Array.isArray(c) ? c : [];
+    renderModelCatalog();
+  }
+
+  async function startModelDownload(m) {
+    if (dlState) {
+      toast('önceki indirme bitmeden yenisi başlamaz');
+      return;
+    }
+    dlState = { id: m.id, file: '', file_index: 0, file_count: 0, downloaded: 0, total: 0 };
+    renderModelCatalog();
+    if (!core) { dlState = null; renderModelCatalog(); return; }
+    try {
+      const r = await core.invoke('cmd_download_model', { id: m.id });
+      if (typeof r === 'string' && r) throw r;   // backend reports busy/installed as a string
+    } catch (e) {
+      dlState = null;
+      renderModelCatalog();
+      toast('indirme başlatılamadı — ' + (typeof e === 'string' ? e : 'bilinmeyen hata'));
+    }
+  }
+
+  function onModelDl(p) {
+    if (!p || !p.id) return;
+    if (p.done) {
+      const canceled = dlCancelReq;
+      dlCancelReq = false;
+      dlState = null;
+      refreshModelCatalog();
+      renderModels();          // ses picker lists installed models — keep it fresh
+      if (p.ok) toast('model indirildi — kullanıma hazır');
+      else toast(canceled ? 'indirme iptal edildi' : 'indirme tamamlanamadı' + (p.error ? ' — ' + p.error : ''));
+      return;
+    }
+    const fresh = !dlState || dlState.id !== p.id;
+    dlState = {
+      id: p.id,
+      file: p.file || '',
+      file_index: p.file_index || 0,
+      file_count: p.file_count || 0,
+      downloaded: p.downloaded || 0,
+      total: p.total || 0,
+    };
+    if (fresh) { renderModelCatalog(); return; }
+    // steady progress — patch the live card without rebuilding it
+    const card = document.querySelector('.mdl[data-id="' + p.id + '"]');
+    const block = card && card.querySelector('.mdl-dl');
+    if (block) updateDlBlock(block);
+    else renderModelCatalog();
+  }
+
+  function listenModelDl() {
+    if (!evt || !evt.listen) return;
+    evt.listen('fasttr://model-dl', (ev) => onModelDl(ev.payload));
+  }
+
   // ------------------------------------------------------ accent + swatches
 
   function renderAccent() {
@@ -1117,11 +1403,13 @@
     renderDict();
     await renderMics();
     await renderModels();
+    refreshModelCatalog();
     renderAppRows();
     renderViStatus();
     renderTestHint();
     buildCalibMeter();
     listenCalibEvents();
+    listenModelDl();
     wireTestHotkey();
     listenTestFinal();
     wire();
