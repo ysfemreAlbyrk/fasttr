@@ -818,17 +818,6 @@
     });
   }
 
-  // -------------------------------------------------------------- test strip
-
-  function renderTestHint() {
-    const key = el('ts-key');
-    if (!key) return;
-    const modNames = { 17: 'ctrl', 16: 'shift', 18: 'alt' };
-    const parts = (config.hotkey_modifiers || []).map((m) => modNames[m] || '').filter(Boolean);
-    const pair = vkList.find(([vk]) => vk === config.hotkey_primary);
-    if (pair && pair[1]) parts.push(String(pair[1]).toLocaleLowerCase('tr'));
-    if (parts.length) key.textContent = parts.join(' + ');
-  }
 
   // -------------------------------------------------------------- navigation
 
@@ -870,7 +859,6 @@
     const pk = el('primary-key');
     if (pk) pk.addEventListener('change', (e) => {
       config.hotkey_primary = Number(e.target.value);
-      renderTestHint();
       save();
     });
 
@@ -881,8 +869,7 @@
         if (i >= 0) config.hotkey_modifiers.splice(i, 1);
         else config.hotkey_modifiers.push(mod);
         chip.classList.toggle('on');
-        renderTestHint();
-        save();
+          save();
       });
     });
 
@@ -991,14 +978,6 @@
       renderAppRows(true);
     });
 
-    // test strip — click anywhere on the bar to focus the input
-    const strip = el('teststrip');
-    const testInput = el('test-input');
-    if (strip && testInput) {
-      strip.addEventListener('click', (e) => {
-        if (e.target !== testInput) testInput.focus();
-      });
-    }
   }
 
   async function boot() {
@@ -1028,7 +1007,6 @@
     await renderModels();
     renderAppRows();
     renderViStatus();
-    renderTestHint();
     buildCalibMeter();
     listenCalibEvents();
     wire();

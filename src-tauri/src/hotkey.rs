@@ -154,7 +154,6 @@ unsafe extern "system" fn hook_proc(code: i32, wparam: WPARAM, lparam: LPARAM) -
             if st.active {
                 st.active = false;
                 let _ = st.tx.send(HotkeyEvent::Released);
-                swallow = true;
             }
         }
     }

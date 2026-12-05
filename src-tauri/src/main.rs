@@ -381,6 +381,7 @@ fn begin_recording(app: &AppHandle, shared: &Arc<Shared>) {
     emit_overlay(app, "fastt://state", "listening".to_string());
     emit_overlay(app, "fastt://partial", String::new());
     let fg = foreground_exe();
+    eprintln!("[fastt] kayıt başladı — önplan: {}", if fg.is_empty() { "?" } else { &fg });
     *shared.session_app.lock() = fg.clone();
     shared.session_toggled.store(false, Ordering::SeqCst);
     if let Some(tx) = shared.engine_cmd.lock().as_ref() {
@@ -399,6 +400,7 @@ fn finish_recording(app: &AppHandle, shared: &Arc<Shared>) {
 }
 
 fn handle_final(app: &AppHandle, shared: &Arc<Shared>, text: String) {
+    eprintln!("[fastt] final: {} → {}", text.chars().take(50).collect::<String>(), shared.session_app.lock());
     {
         let mut st = shared.state.lock();
         *st = RecState::Idle;
