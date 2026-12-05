@@ -1207,6 +1207,119 @@
     });
   }
 
+  // ----------------------------------------------------------- update check
+
+  let appVersion = '';
+  let lastUpdate = null;
+  let updBusy = false;
+
+  function fmtMB(b) { return (b / 1048576).toFixed(1) + ' MB'; }
+
+  function renderUpdateState() {
+    const ver = el('upd-ver');
+    if (ver) ver.textContent = 'v' + (appVersion || '?');
+    const foot = el('side-ver');
+    if (foot) foot.textContent = 'fasttr ' + (appVersion || '');
+    const st = el('upd-state');
+    const get = el('upd-get');
+    const notes = el('upd-notes');
+    const badge = el('upd-badge');
+    if (!st || !get) return;
+    if (updBusy) {
+      st.textContent = 'denetleniyor...';
+      st.className = 'upd-state';
+      get.style.display = 'none';
+      if (notes) notes.style.display = 'none';
+      return;
+    }
+    if (!lastUpdate) {
+      st.textContent = '';
+      get.style.display = 'none';
+      if (badge) badge.style.display = 'none';
+      return;
+    }
+    if (lastUpdate.error) {
+      st.textContent = 'denetlenemedi';
+      st.title = lastUpdate.error;
+      st.className = 'upd-state';
+      get.style.display = 'none';
+      if (badge) badge.style.display = 'none';
+      return;
+    }
+    if (lastUpdate.has_update) {
+      st.textContent = 'v' + lastUpdate.latest + ' mevcut';
+      st.className = 'upd-state has';
+      get.style.display = '';
+      get.textContent = lastUpdate.asset_url ? 'indir ve kur' : "github'da aç";
+      if (notes && lastUpdate.notes) {
+        notes.textContent = lastUpdate.notes;
+        notes.style.display = '';
+      }
+      if (badge) {
+        badge.textContent = 'v' + lastUpdate.latest + ' mevcut';
+        badge.style.display = '';
+      }
+    } else {
+      st.textContent = 'güncel';
+      st.className = 'upd-state';
+      get.style.display = 'none';
+      if (badge) badge.style.display = 'none';
+    }
+  }
+
+  function wireUpdate() {
+    const chk = el('upd-check');
+    if (chk) chk.addEventListener('click', async () => {
+      updBusy = true;
+      renderUpdateState();
+      let info = null;
+      try { info = await core.invoke('cmd_check_update'); } catch (e) { info = null; }
+      updBusy = false;
+      lastUpdate = info || { error: 'ağ hatası' };
+      renderUpdateState();
+    });
+    const get = el('upd-get');
+    if (get) get.addEventListener('click', () => {
+      if (!lastUpdate) return;
+      inv('cmd_apply_update', {
+        assetUrl: lastUpdate.asset_url || null,
+        assetName: lastUpdate.asset_name || null,
+        pageUrl: lastUpdate.url || '',
+      });
+    });
+    const badge = el('upd-badge');
+    if (badge) badge.addEventListener('click', () => showCat('genel'));
+  }
+
+  function listenUpdate() {
+    if (!evt || !evt.listen) return;
+    evt.listen('fasttr://update', (ev) => {
+      lastUpdate = ev.payload;
+      renderUpdateState();
+      if (lastUpdate && lastUpdate.has_update) {
+        toast('yeni sürüm mevcut: v' + lastUpdate.latest);
+      }
+    });
+    evt.listen('fasttr://update-dl', (ev) => {
+      const p = (ev && ev.payload) || {};
+      const get = el('upd-get');
+      if (!get) return;
+      if (p.done) {
+        get.disabled = false;
+        if (p.ok) {
+          get.textContent = 'kuruluyor...';
+        } else {
+          get.textContent = 'indirme hatası';
+          toast('güncelleme indirilemedi');
+          setTimeout(renderUpdateState, 3000);
+        }
+      } else {
+        get.disabled = true;
+        get.textContent = p.downloaded ? 'indiriliyor ' + fmtMB(p.downloaded) : 'indiriliyor...';
+      }
+    });
+  }
+
   // -------------------------------------------------------------- navigation
 
   function showCat(name) {
@@ -1384,6 +1497,7 @@
       inv('cmd_vk_label_list'),
     ]);
     config = Object.assign({}, DEFAULTS, cfg || {});
+    appVersion = (await inv('cmd_version')) || '';
     if (!Array.isArray(config.hotkey_modifiers)) config.hotkey_modifiers = [];
     if (!Array.isArray(config.dictionary)) config.dictionary = [];
     if (!Array.isArray(config.app_profiles)) config.app_profiles = [];
@@ -1411,7 +1525,10 @@
     listenCalibEvents();
     listenModelDl();
     wireTestHotkey();
+    listenUpdate();
     listenTestFinal();
+    renderUpdateState();
+    wireUpdate();
     wire();
     startWaveLoop();
   }

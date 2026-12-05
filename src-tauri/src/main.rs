@@ -9,6 +9,7 @@ mod models;
 mod selftest;
 mod sherpa;
 mod sounds;
+mod update;
 mod visolator;
 mod winfx;
 
@@ -130,6 +131,7 @@ fn main() {
             *shared.hk_tx.lock() = Some(hk_tx);
             spawn_hotkey_dispatcher(app_handle.clone(), shared.clone(), hk_rx);
             spawn_app_watcher(shared.clone());
+            spawn_update_check(app_handle.clone());
 
             Ok(())
         })
@@ -151,6 +153,10 @@ fn main() {
             cmd_download_model,
             cmd_cancel_download,
             cmd_delete_model,
+            cmd_version,
+            cmd_check_update,
+            cmd_open_url,
+            cmd_apply_update,
         ])
         .run(tauri::generate_context!())
         .expect("error while running fasttr");
@@ -324,6 +330,16 @@ fn spawn_hotkey_dispatcher(
                 _ => {}
             }
         }
+    });
+}
+
+/// One-shot background update check — fires once, ~15s after launch.
+/// The settings window renders the result via fasttr://update when open.
+fn spawn_update_check(app: AppHandle) {
+    thread::spawn(move || {
+        thread::sleep(Duration::from_secs(15));
+        let info = update::check();
+        let _ = app.emit("fasttr://update", info);
     });
 }
 
@@ -1014,6 +1030,37 @@ fn cmd_cancel_download() {
 #[tauri::command]
 fn cmd_delete_model(id: String) -> Result<(), String> {
     models::delete_model(&id)
+}
+
+#[tauri::command]
+fn cmd_version() -> &'static str {
+    env!("CARGO_PKG_VERSION")
+}
+
+#[tauri::command]
+fn cmd_check_update() -> update::UpdateInfo {
+    update::check()
+}
+
+#[tauri::command]
+fn cmd_open_url(url: String) {
+    update::open_url(&url);
+}
+
+#[tauri::command]
+fn cmd_apply_update(
+    app: AppHandle,
+    asset_url: Option<String>,
+    asset_name: Option<String>,
+    page_url: String,
+) -> Result<(), String> {
+    match (asset_url, asset_name) {
+        (Some(u), Some(n)) => update::apply(app, u, n),
+        _ => {
+            update::open_url(&page_url);
+            Ok(())
+        }
+    }
 }
 
 #[tauri::command]

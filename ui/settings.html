@@ -83,7 +83,7 @@
 
       <div class="side-foot">
         <span class="side-foot-dot"></span>
-        <span>fasttr 0.1.0</span>
+        <span id="side-ver">fasttr</span><span id="upd-badge" class="upd-badge" style="display:none"></span>
       </div>
     </aside>
 
@@ -130,6 +130,18 @@
             </span>
             <span class="toggle" id="tgl-startup"><span class="knob"></span></span>
           </label>
+        </section>
+        <section>
+          <h2>Güncelleme</h2>
+          <p class="desc">yeni sürümler GitHub'da yayınlanır — fasttr açılışta kendisi de kontrol eder.</p>
+          <div class="row upd-row">
+            <span class="upd-ver" id="upd-ver"></span>
+            <span class="upd-state" id="upd-state"></span>
+            <span class="spacer"></span>
+            <button id="upd-get" class="upd-btn accent" style="display:none"></button>
+            <button id="upd-check" class="upd-btn">denetle</button>
+          </div>
+          <p class="desc dim upd-notes" id="upd-notes" style="display:none"></p>
         </section>
       </div>
 
