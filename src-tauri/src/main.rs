@@ -409,6 +409,13 @@ fn handle_final(app: &AppHandle, shared: &Arc<Shared>, text: String) {
         hide_overlay(app, shared);
         return;
     }
+    if text.trim().is_empty() {
+        // Empty final (session never produced text, e.g. recognizer was
+        // mid-rebuild) — just settle back to idle, no paste, no flash.
+        emit_overlay(app, "fastt://state", "hidden".to_string());
+        hide_overlay(app, shared);
+        return;
+    }
     emit_overlay(app, "fastt://final", text.clone());
     emit_overlay(app, "fastt://state", "inserting".to_string());
 

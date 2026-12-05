@@ -566,6 +566,12 @@ fn run(
                 let full = join_segments(&sess.committed, &live);
                 let fixed = apply_replacements(full.trim(), &sess.app, &dict_entries);
                 let _ = event_tx.send(EngineEvent::Final(fixed));
+            } else {
+                // No live session — e.g. the recognizer was mid-rebuild when
+                // StartSession arrived. Still emit Final: without it the UI
+                // state machine wedges in Finalizing and every later
+                // dictation silently dies until restart.
+                let _ = event_tx.send(EngineEvent::Final(String::new()));
             }
             // Enrollment harvest: enough speech accumulated → write the voice
             // profile once, use it for every future session.
