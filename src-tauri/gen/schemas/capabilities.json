@@ -1,0 +1,1 @@
+{"default":{"identifier":"default","description":"fastt default capabilities","local":true,"windows":["*"],"permissions":["core:default","core:event:default","core:window:default","core:webview:default","core:app:default"]}}

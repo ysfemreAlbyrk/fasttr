@@ -1,0 +1,380 @@
+<!DOCTYPE html>
+<html lang="tr">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <link rel="stylesheet" href="settings.css" />
+  <title>fastt ayarlar</title>
+</head>
+<body>
+  <div id="noise"></div>
+
+  <div id="app">
+    <!-- ------------------------------------------------------------- sidebar -->
+    <aside>
+      <div class="brand">
+        <div id="logo">
+          <svg width="22" height="22" viewBox="0 0 24 24" fill="none">
+            <rect x="3"  y="9"  width="3" height="6"  rx="1.5" fill="currentColor" opacity="0.55"/>
+            <rect x="8"  y="5"  width="3" height="14" rx="1.5" fill="currentColor"/>
+            <rect x="13" y="8"  width="3" height="9"  rx="1.5" fill="currentColor" opacity="0.8"/>
+            <rect x="18" y="11" width="3" height="4"  rx="1.5" fill="currentColor" opacity="0.4"/>
+          </svg>
+          <h1>fastt</h1>
+        </div>
+        <p class="sub">yerel türkçe sesli yazma</p>
+      </div>
+
+      <nav id="nav">
+        <button class="nav-item on" data-cat="genel">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round">
+            <path d="M4 7h8.2M16.2 7H20M4 17h3M11 17h9"/>
+            <circle cx="14.2" cy="7" r="2"/>
+            <circle cx="9" cy="17" r="2"/>
+          </svg>
+          <span>Genel</span>
+        </button>
+        <button class="nav-item" data-cat="gorunum">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round">
+            <rect x="3.5" y="5" width="17" height="11" rx="2.5"/>
+            <path d="M9.5 19.5h5"/>
+          </svg>
+          <span>Görünüm</span>
+        </button>
+        <button class="nav-item" data-cat="ses">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round">
+            <rect x="9" y="3.5" width="6" height="10" rx="3"/>
+            <path d="M6.5 11.5a5.5 5.5 0 0 0 11 0"/>
+            <path d="M12 17v3.5"/>
+          </svg>
+          <span>Ses</span>
+        </button>
+        <button class="nav-item" data-cat="sozluk">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round">
+            <path d="M12 6.5C10.2 5 7.4 4.6 4.5 5.2v12c2.9-.6 5.7-.2 7.5 1.3 1.8-1.5 4.6-1.9 7.5-1.3v-12c-2.9-.6-5.7-.2-7.5 1.3z"/>
+            <path d="M12 6.5v12"/>
+          </svg>
+          <span>Sözlük</span>
+        </button>
+        <button class="nav-item" data-cat="uygulamalar">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round">
+            <path d="M9.4 8.2V6.6a1.9 1.9 0 0 1 1.9-1.9h6.9a1.9 1.9 0 0 1 1.9 1.9v6.9a1.9 1.9 0 0 1-1.9 1.9h-1.6"/>
+            <rect x="4" y="8.4" width="11.6" height="11" rx="1.9"/>
+            <path d="M4 12h11.6"/>
+          </svg>
+          <span>Uygulamalar</span>
+        </button>
+        <button class="nav-item" data-cat="gecmis">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round">
+            <circle cx="12" cy="12" r="7.5"/>
+            <path d="M12 8.5V12l2.5 1.8"/>
+          </svg>
+          <span>Geçmiş</span>
+        </button>
+      </nav>
+
+      <div class="side-foot">
+        <span class="side-foot-dot"></span>
+        <span>fastt 0.1.0</span>
+      </div>
+    </aside>
+
+    <!-- ------------------------------------------------------------- content -->
+    <div class="main-col">
+    <main id="content">
+
+      <!-- ================================================================= Genel -->
+      <div class="cat on" id="cat-genel">
+        <section>
+          <h2>Kısayol tuşu</h2>
+          <p class="desc">Basılı tut konuş, bırak yazsın. Hızlı dokunursan sabitlenir — durdurmak için tekrar bas. Esc iptal eder.</p>
+          <div class="row">
+            <div class="chips" id="mod-chips">
+              <button class="chip" data-mod="17">Ctrl</button>
+              <button class="chip" data-mod="16">Shift</button>
+              <button class="chip" data-mod="18">Alt</button>
+            </div>
+            <span class="plus">+</span>
+            <select id="primary-key"></select>
+          </div>
+        </section>
+
+        <section>
+          <h2>Davranış</h2>
+          <label class="toggle-row">
+            <span class="tr-text">
+              <span class="tr-label">Sesli geri bildirim</span>
+              <span class="tr-sub">kayıt başlarken ve biterken kısa sesler çalar</span>
+            </span>
+            <span class="toggle" id="tgl-sounds"><span class="knob"></span></span>
+          </label>
+          <label class="toggle-row">
+            <span class="tr-text">
+              <span class="tr-label">Yapıştırma sonrası panoyu geri yükle</span>
+              <span class="tr-sub">dikte yapıştıktan sonra eski pano içeriğin korunur</span>
+            </span>
+            <span class="toggle" id="tgl-restore"><span class="knob"></span></span>
+          </label>
+          <label class="toggle-row">
+            <span class="tr-text">
+              <span class="tr-label">Windows ile başlat</span>
+              <span class="tr-sub">oturum açtığında fastt sessizce hazır bekler</span>
+            </span>
+            <span class="toggle" id="tgl-startup"><span class="knob"></span></span>
+          </label>
+        </section>
+      </div>
+
+      <!-- ================================================================= Görünüm -->
+      <div class="cat" id="cat-gorunum">
+        <section>
+          <h2>Overlay görünümü</h2>
+          <div class="seg" id="mode-seg">
+            <button class="seg-btn" data-mode="full">Büyük</button>
+            <button class="seg-btn" data-mode="mini">Küçük</button>
+          </div>
+          <p class="desc dim">Büyük: canlı transkriptli kapsül. Küçük: her zaman görünen ince dalga çubuğu.</p>
+
+          <div class="divline"></div>
+
+          <span class="mlabel">pozisyon</span>
+          <div class="pos-row">
+            <div class="posmon" id="posmon">
+              <button class="pos-dot" data-pos="top-left"      style="left:14%; top:16%"></button>
+              <button class="pos-dot" data-pos="top-center"    style="left:50%; top:16%"></button>
+              <button class="pos-dot" data-pos="top-right"     style="left:86%; top:16%"></button>
+              <button class="pos-dot" data-pos="center-left"   style="left:14%; top:50%"></button>
+              <button class="pos-dot" data-pos="center-center" style="left:50%; top:50%"></button>
+              <button class="pos-dot" data-pos="center-right"  style="left:86%; top:50%"></button>
+              <button class="pos-dot" data-pos="bottom-left"   style="left:14%; top:84%"></button>
+              <button class="pos-dot" data-pos="bottom-center" style="left:50%; top:84%"></button>
+              <button class="pos-dot" data-pos="bottom-right"  style="left:86%; top:84%"></button>
+              <div class="pos-pill" id="pos-pill">
+                <svg width="16" height="8" viewBox="0 0 16 8" fill="none">
+                  <rect x="0" y="2.5" width="2" height="3" rx="1" fill="currentColor" opacity="0.5"/>
+                  <rect x="3.5" y="0.5" width="2" height="7" rx="1" fill="currentColor"/>
+                  <rect x="7" y="1.5" width="2" height="5" rx="1" fill="currentColor" opacity="0.8"/>
+                  <rect x="10.5" y="2.5" width="2" height="3" rx="1" fill="currentColor" opacity="0.55"/>
+                  <rect x="14" y="3" width="2" height="2" rx="1" fill="currentColor" opacity="0.35"/>
+                </svg>
+              </div>
+            </div>
+            <div class="pos-side">
+              <span class="pos-name" id="pos-name">alt · orta</span>
+              <p class="desc dim">dikte sırasında overlay'in ekranda duracağı yer</p>
+            </div>
+          </div>
+        </section>
+
+        <section>
+          <h2>Dalga teması</h2>
+          <p class="desc dim">kayıt sırasında overlay'de akan dalganın biçimi</p>
+          <div class="wave-grid">
+            <button class="wave-card" data-theme="bars">
+              <div class="wave-stage"><canvas id="wc-bars"></canvas></div>
+              <span class="wave-foot">
+                <span class="wave-name">Çubuklar</span>
+                <svg class="wave-check" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">
+                  <path d="M5 12.5l4.5 4.5L19 7.5"/>
+                </svg>
+              </span>
+            </button>
+            <button class="wave-card" data-theme="string">
+              <div class="wave-stage"><canvas id="wc-string"></canvas></div>
+              <span class="wave-foot">
+                <span class="wave-name">Tel</span>
+                <svg class="wave-check" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">
+                  <path d="M5 12.5l4.5 4.5L19 7.5"/>
+                </svg>
+              </span>
+            </button>
+          </div>
+        </section>
+
+        <section>
+          <h2>Vurgu rengi</h2>
+          <div class="swatches" id="swatches">
+            <button class="sw" data-hue="28"  style="--sw: hsl(28 96% 64%)"  title="amber"></button>
+            <button class="sw" data-hue="8"   style="--sw: hsl(8 88% 64%)"   title="mercan"></button>
+            <button class="sw" data-hue="210" style="--sw: hsl(210 95% 64%)" title="elektrik mavi"></button>
+            <button class="sw" data-hue="265" style="--sw: hsl(265 85% 70%)" title="menekşe"></button>
+            <button class="sw" data-hue="155" style="--sw: hsl(155 65% 52%)" title="nane"></button>
+            <span class="sw-sep"></span>
+            <button class="sw sw-white" data-neutral="white" title="beyaz"></button>
+            <button class="sw sw-black" data-neutral="black" title="siyah"></button>
+          </div>
+          <div class="hue-row" id="hue-row">
+            <input type="range" id="hue" min="0" max="360" step="1" />
+            <div id="hue-preview">
+              <svg width="18" height="18" viewBox="0 0 24 24" fill="none">
+                <rect x="3"  y="9"  width="3" height="6"  rx="1.5" fill="currentColor" opacity="0.55"/>
+                <rect x="8"  y="5"  width="3" height="14" rx="1.5" fill="currentColor"/>
+                <rect x="13" y="8"  width="3" height="9"  rx="1.5" fill="currentColor" opacity="0.8"/>
+                <rect x="18" y="11" width="3" height="4"  rx="1.5" fill="currentColor" opacity="0.4"/>
+              </svg>
+            </div>
+          </div>
+        </section>
+
+        <section class="bare">
+          <label class="toggle-row">
+            <span class="tr-text">
+              <span class="tr-label">Sesli komutlar</span>
+              <span class="tr-sub">basılı tutma modunda 'geri al' gibi sözler metne yazılmaz — komut çalıştırır</span>
+            </span>
+            <span class="toggle" id="tgl-voicecmd"><span class="knob"></span></span>
+          </label>
+        </section>
+      </div>
+
+      <!-- ================================================================= Ses -->
+      <div class="cat" id="cat-ses">
+        <section>
+          <h2>Mikrofon</h2>
+          <select id="mic-select"></select>
+          <p class="desc dim" id="mic-note">Değişiklik yeniden başlatınca etkinleşir.</p>
+        </section>
+
+        <section>
+          <h2>Konuşma modeli</h2>
+          <select id="model-select"></select>
+          <p class="desc dim">Değişiklik anında uygulanır — yeniden başlatma gerekmez.</p>
+        </section>
+
+        <section id="vi-section">
+          <h2>Ses izolasyonu</h2>
+          <div class="seg" id="iso-seg">
+            <button class="seg-btn" data-iso="off">Kapalı</button>
+            <button class="seg-btn" data-iso="voxlock">VoxLock</button>
+            <button class="seg-btn" data-iso="isolator">Isolator</button>
+          </div>
+          <p class="desc dim" id="iso-desc">Yalnızca <em>senin</em> sesini geçirir — arka plandaki konuşma ve gürültüyü ayıklar. İlk diktelerinde ses profilin oluşur.</p>
+          <div class="vi-status" id="vi-status"><span class="vi-dot"></span><span id="vi-status-text">ses profili denetleniyor…</span></div>
+        </section>
+
+        <section id="calib-section">
+          <h2>Ses kalibrasyonu</h2>
+          <p class="desc dim">6 saniye doğal konuş — fastt ses imzanı çıkarıp izolasyonu kişiselleştirir. yeni mikrofonda ya da sesin değiştiğinde tazele.</p>
+          <div class="calib-idle" id="calib-idle">
+            <button id="calib-btn">
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round">
+                <path d="M4 10v4M8 7.5v9M12 4.5v15M16 8v8M20 10.5v3"/>
+              </svg>
+              <span>yeniden kalibre et</span>
+            </button>
+            <button id="enroll-clear" title="profil sonraki diktelerde kendiliğinden yeniden oluşur">profili sil</button>
+          </div>
+          <div class="calib-live" id="calib-live" hidden>
+            <div class="calib-top">
+              <div class="calib-meter" id="calib-meter"></div>
+              <span class="calib-count" id="calib-count">6</span>
+            </div>
+            <div class="calib-prog"><div class="calib-prog-fill" id="calib-prog-fill"></div></div>
+            <p class="calib-state" id="calib-state">doğal konuş — ne söylediğin önemli değil</p>
+          </div>
+          <p class="calib-err" id="calib-err" hidden>çok sessizdi — tekrar dene</p>
+        </section>
+      </div>
+
+      <!-- ================================================================= Sözlük -->
+      <div class="cat" id="cat-sozluk">
+        <section>
+          <h2>Sözlük</h2>
+          <p class="desc dim"><em>kelime</em> — modelin bilmediği kelimeleri duymaya yatkınlaştırır · <em>değiştirme</em> — tutarlı yanlış yazdıklarını düzeltir</p>
+          <div id="dict-rows"></div>
+          <div class="empty" id="dict-empty" hidden>
+            <div class="empty-icon">
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round">
+                <path d="M12 6.5C10.2 5 7.4 4.6 4.5 5.2v12c2.9-.6 5.7-.2 7.5 1.3 1.8-1.5 4.6-1.9 7.5-1.3v-12c-2.9-.6-5.7-.2-7.5 1.3z"/>
+                <path d="M12 6.5v12"/>
+              </svg>
+            </div>
+            <p class="empty-title">sözlüğün henüz boş</p>
+            <p class="empty-sub">modelin bilmediği kelimeleri öğret ya da<br/>tutarlı yazım hatalarını düzelt</p>
+          </div>
+          <button id="dict-add">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round">
+              <path d="M12 5.5v13M5.5 12h13"/>
+            </svg>
+            <span>yeni satır ekle</span>
+          </button>
+        </section>
+      </div>
+
+      <!-- ================================================================= Uygulamalar -->
+      <div class="cat" id="cat-uygulamalar">
+        <section>
+          <h2>Uygulama profilleri</h2>
+          <p class="desc dim">odaktaki uygulamaya göre <em>model</em> ve <em>izolasyon</em> kendiliğinden değişir — sözlük kuralları da uygulama bazlıdır</p>
+          <div id="app-rows"></div>
+          <div class="empty" id="app-empty" hidden>
+            <div class="empty-icon">
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round">
+                <path d="M9.4 8.2V6.6a1.9 1.9 0 0 1 1.9-1.9h6.9a1.9 1.9 0 0 1 1.9 1.9v6.9a1.9 1.9 0 0 1-1.9 1.9h-1.6"/>
+                <rect x="4" y="8.4" width="11.6" height="11" rx="1.9"/>
+                <path d="M4 12h11.6"/>
+              </svg>
+            </div>
+            <p class="empty-title">henüz uygulama profili yok</p>
+            <p class="empty-sub">örneğin editörde güçlü model, tarayıcıda sıkı izolasyon —<br/>uygulamaya özel davranışlar burada yaşar</p>
+          </div>
+          <button id="app-add">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round">
+              <path d="M12 5.5v13M5.5 12h13"/>
+            </svg>
+            <span>yeni uygulama ekle</span>
+          </button>
+        </section>
+      </div>
+
+      <!-- ================================================================= Geçmiş -->
+      <div class="cat" id="cat-gecmis">
+        <section>
+          <div class="sec-head">
+            <h2>Geçmiş</h2>
+            <button id="hist-clear">temizle</button>
+          </div>
+          <div class="search-box">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round">
+              <circle cx="11" cy="11" r="6"/>
+              <path d="M15.5 15.5L19.5 19.5"/>
+            </svg>
+            <input type="text" id="hist-search" placeholder="diktelerde ara…" />
+          </div>
+          <div id="hist-list"></div>
+          <div class="empty" id="hist-empty" hidden>
+            <div class="empty-icon">
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round">
+                <circle cx="12" cy="12" r="7.5"/>
+                <path d="M12 8.5V12l2.5 1.8"/>
+              </svg>
+            </div>
+            <p class="empty-title" id="hist-empty-title">henüz dikte yok</p>
+            <p class="empty-sub" id="hist-empty-sub">kısayol tuşuna basılı tutup konuş —<br/>yazılanlar burada birikir</p>
+          </div>
+        </section>
+      </div>
+
+    </main>
+
+    <!-- ---------------------------------------------------- test strip footer -->
+    <footer id="teststrip">
+      <span class="ts-mic">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round">
+          <rect x="9" y="3.5" width="6" height="10" rx="3"/>
+          <path d="M6.5 11.5a5.5 5.5 0 0 0 11 0"/>
+          <path d="M12 17v3.5"/>
+        </svg>
+      </span>
+      <input type="text" id="test-input" placeholder="deneme alanı" aria-label="deneme alanı — dikte denemesi için odakla" autocomplete="off" spellcheck="false" />
+      <span class="ts-hint"><kbd id="ts-key">sağ ctrl</kbd><span class="ts-hint-text">ile dikte et</span></span>
+    </footer>
+    </div>
+
+  </div>
+
+  <div id="toast">panoya kopyalandı</div>
+
+  <script src="settings.js"></script>
+</body>
+</html>

@@ -1,0 +1,142 @@
+//! Persistent settings — JSON in %APPDATA%\fastt\config.json.
+
+use std::fs;
+use std::path::PathBuf;
+
+use serde::{Deserialize, Serialize};
+
+/// Per-app overrides — matched by substring against the foreground exe name.
+/// Empty strings mean "no override, use the global setting".
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct AppProfile {
+    pub app: String,
+    #[serde(default)]
+    pub model: String,
+    #[serde(default)]
+    pub isolation_engine: String,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct DictEntry {
+    /// "hotword" (decoder biasing) | "replace" (post-processing)
+    pub kind: String,
+    pub phrase: String,
+    #[serde(default)]
+    pub replacement: String,
+    /// Substring match on the foreground exe name; empty = global.
+    #[serde(default)]
+    pub app: String,
+}
+
+use crate::hotkey::HotkeyBinding;
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(default)]
+pub struct AppConfig {
+    /// VK code of the hotkey's primary key.
+    pub hotkey_primary: u16,
+    /// VK codes of required modifiers.
+    pub hotkey_modifiers: Vec<u16>,
+    /// Input device display name; empty = system default.
+    pub microphone: String,
+    /// Model directory name (e.g. "turkish-stt-devs"); empty = auto-pick.
+    pub model: String,
+    /// Play start/stop audio cues.
+    pub sounds: bool,
+    /// Restore the clipboard to its previous contents after pasting.
+    pub restore_clipboard: bool,
+    /// Launch at Windows startup (registry Run key).
+    pub launch_at_startup: bool,
+    /// Overlay accent hue in degrees (0-360) — user theming.
+    pub accent_hue: u16,
+    /// Overlay presentation: "full" (capsule + live transcript) or
+    /// "mini" (persistent thin capsule, waveform only).
+    pub overlay_mode: String,
+    /// VoxLock voice isolation before recognition — keeps the user's voice,
+    /// removes other voices/noise. Costs roughly one CPU core while active.
+    /// "off" | "voxlock" | "isolator"
+    pub isolation_engine: String,
+    /// Neutral accent override: "" | "white" | "black".
+    pub accent_neutral: String,
+    /// Waveform rendering theme: "bars" | "string".
+    pub wave_theme: String,
+    /// Overlay anchor: "<top|center|bottom>-<left|center|right>".
+    pub overlay_position: String,
+    /// Hold-mode full-utterance voice commands ("geri al" etc).
+    pub voice_commands: bool,
+    /// Personal dictionary entries.
+    pub dictionary: Vec<DictEntry>,
+    /// Per-app override profiles.
+    pub app_profiles: Vec<AppProfile>,
+}
+
+impl Default for AppConfig {
+    fn default() -> Self {
+        Self {
+            hotkey_primary: 0xA3, // VK_RCONTROL
+            hotkey_modifiers: vec![],
+            microphone: String::new(),
+            model: String::new(),
+            sounds: true,
+            restore_clipboard: true,
+            launch_at_startup: false,
+            accent_hue: 28, // warm amber
+            overlay_mode: "full".to_string(),
+            isolation_engine: "off".to_string(),
+            accent_neutral: String::new(),
+            wave_theme: "bars".to_string(),
+            overlay_position: "bottom-center".to_string(),
+            voice_commands: true,
+            dictionary: Vec::new(),
+            app_profiles: Vec::new(),
+        }
+    }
+}
+
+impl AppConfig {
+    pub fn binding(&self) -> HotkeyBinding {
+        HotkeyBinding {
+            primary: self.hotkey_primary,
+            modifiers: self.hotkey_modifiers.clone(),
+        }
+    }
+
+    pub fn config_dir() -> PathBuf {
+        let base = std::env::var("APPDATA")
+            .map(PathBuf::from)
+            .unwrap_or_else(|_| PathBuf::from("."));
+        base.join("fastt")
+    }
+
+    pub fn path() -> PathBuf {
+        Self::config_dir().join("config.json")
+    }
+
+    pub fn load() -> Self {
+        let path = Self::path();
+        match fs::read_to_string(&path) {
+            Ok(text) => {
+                // Migration: the bool "voice_isolation" predates the engine
+                // picker — true meant VoxLock.
+                if let Ok(mut val) = serde_json::from_str::<serde_json::Value>(&text) {
+                    if val.get("isolation_engine").is_none() {
+                        if val.get("voice_isolation").and_then(|v| v.as_bool()) == Some(true) {
+                            val["isolation_engine"] = serde_json::Value::String("voxlock".into());
+                        }
+                    }
+                    return serde_json::from_value(val).unwrap_or_default();
+                }
+                serde_json::from_str(&text).unwrap_or_default()
+            }
+            Err(_) => Self::default(),
+        }
+    }
+
+    pub fn save(&self) {
+        let dir = Self::config_dir();
+        let _ = fs::create_dir_all(&dir);
+        if let Ok(json) = serde_json::to_string_pretty(self) {
+            let _ = fs::write(Self::path(), json);
+        }
+    }
+}

@@ -1,0 +1,28 @@
+# Rust build output
+target/
+src-tauri/target/
+
+# Downloadable model weights & reference repos (huge — see AGENTS.md for sources)
+turkish-stt-66m-v2/
+turkish-stt-devs/
+voxlock-model/
+voxlock-repo/
+voice-isolator-model/
+voice-isolator-repo/
+sherpa-lib.tar.bz2
+
+# Test artifacts
+iso_in.wav
+iso_out.wav
+iso_ctrl.wav
+src-tauri/src/tmpcheck.txt
+*.log
+
+# stray test/download artifacts
+test.wav
+test_call.wav
+test_voice.wav
+test.weba
+dl-status.txt
+shot*.png
+/settings.css

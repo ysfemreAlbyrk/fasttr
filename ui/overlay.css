@@ -1,0 +1,329 @@
+/* fastt overlay — "ember glass" design language.
+   Deep charcoal glass, warm amber energy, fine grain, springy motion. */
+
+:root {
+  --hue: 28;
+  --level: 0;
+  /* effective wave accent — hue-driven by default, overridden by JS when
+     accent_neutral ("white"|"black") is set in config */
+  --accent: hsl(var(--hue) 96% 64%);
+  --amber: hsl(var(--hue) 96% 64%);
+  --coral: hsl(calc(var(--hue) + 20) 92% 58%);
+  --ink: hsl(30 20% 96%);
+  --ink-dim: hsl(30 12% 70%);
+  --ease-spring: cubic-bezier(0.22, 1.35, 0.36, 1);
+  --ease-out: cubic-bezier(0.16, 1, 0.3, 1);
+}
+
+* { margin: 0; padding: 0; box-sizing: border-box; }
+
+html, body {
+  width: 100vw;
+  height: 100vh;
+  overflow: hidden;
+  background: transparent;
+  font-family: "Segoe UI Variable Display", "Inter", "Segoe UI", system-ui, sans-serif;
+  -webkit-font-smoothing: antialiased;
+  user-select: none;
+  cursor: default;
+}
+
+#stage {
+  position: absolute;
+  inset: 0;
+  display: flex;
+  flex-direction: column;
+  justify-content: flex-end;
+  align-items: center;
+  padding: 0 20px 14px;
+}
+
+/* ambient light spilling from under the capsule — breathes with the voice */
+#glow {
+  position: absolute;
+  bottom: -30px;
+  left: 50%;
+  width: 480px;
+  height: 150px;
+  transform: translateX(-50%);
+  background: radial-gradient(
+    ellipse 55% 60% at 50% 100%,
+    hsl(var(--hue) 90% 55% / calc(0.16 + var(--level) * 0.30)),
+    transparent 70%
+  );
+  filter: blur(18px);
+  opacity: 0;
+  transition: opacity 0.4s var(--ease-out);
+  pointer-events: none;
+  z-index: 0;
+}
+
+#stage.visible #glow { opacity: 0; }
+#glow { display: none; }
+
+/* ------------------------------------------------------------------ capsule */
+
+#capsule {
+  position: relative;
+  width: fit-content;
+  min-width: 320px;
+  max-width: 640px;
+  border-radius: 22px;
+  padding: 13px 18px 12px;
+  /* The blur itself comes from DWM acrylic on the window — this tint keeps
+     it dark and readable while letting the glass breathe through. */
+  background:
+    linear-gradient(168deg, hsl(260 10% 13% / 0.52), hsl(260 14% 8% / 0.62));
+  box-shadow:
+    inset 0 1px 0 hsl(0 0% 100% / 0.09),
+    inset 0 0 0 1px hsl(0 0% 100% / 0.06),
+    inset 0 -14px 28px -18px hsl(var(--hue) 60% 40% / 0.25);
+  opacity: 0;
+  transform: translateY(14px) scale(0.94);
+  transform-origin: bottom center;
+  z-index: 1;
+}
+
+#capsule.visible {
+  opacity: 1;
+  transform: translateY(0) scale(1);
+  transition:
+    opacity 0.26s var(--ease-out),
+    transform 0.38s var(--ease-spring);
+}
+
+#capsule.leaving {
+  opacity: 0;
+  transform: translateY(8px) scale(0.96);
+  transition:
+    opacity 0.18s ease-in,
+    transform 0.2s ease-in;
+}
+
+/* fine film grain over the glass */
+#noise {
+  position: absolute;
+  inset: 0;
+  border-radius: inherit;
+  overflow: hidden;
+  opacity: 0.05;
+  mix-blend-mode: overlay;
+  pointer-events: none;
+  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='120' height='120'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='0.9' numOctaves='2' stitchTiles='stitch'/%3E%3C/filter%3E%3Crect width='120' height='120' filter='url(%23n)'/%3E%3C/svg%3E");
+}
+
+/* --------------------------------------------------------------- wave row */
+
+#row-wave {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  height: 34px;
+}
+
+#brand {
+  display: none;
+}
+
+#wave {
+  flex: 1;
+  height: 34px;
+  min-width: 160px;
+  display: block;
+}
+
+/* ------------------------------------------------------------------ status */
+
+#status {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  flex: none;
+  padding-left: 4px;
+}
+
+#status-dot {
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: var(--amber);
+  box-shadow: 0 0 8px 1px hsl(var(--hue) 90% 60% / 0.7);
+  animation: dot-breathe 1.6s ease-in-out infinite;
+}
+
+@keyframes dot-breathe {
+  0%, 100% { transform: scale(1); opacity: 1; }
+  50% { transform: scale(0.72); opacity: 0.6; }
+}
+
+#capsule[data-state="finalizing"] #status-dot { animation: dot-scan 0.9s linear infinite; }
+@keyframes dot-scan {
+  0%, 100% { transform: scale(1); opacity: 0.5; }
+  50% { transform: scale(1.25); opacity: 1; }
+}
+
+#capsule[data-state="inserting"] #status-dot {
+  background: hsl(140 60% 55%);
+  box-shadow: 0 0 8px 1px hsl(140 60% 55% / 0.7);
+  animation: none;
+}
+
+#status-label {
+  font-size: 10.5px;
+  font-weight: 600;
+  letter-spacing: 0.16em;
+  text-transform: uppercase;
+  color: hsl(30 14% 68% / 0.9);
+  white-space: nowrap;
+  transition: color 0.3s;
+}
+
+#capsule[data-state="inserting"] #status-label { color: hsl(140 45% 62% / 0.95); }
+
+/* -------------------------------------------------------------- transcript */
+
+#transcript-wrap {
+  position: relative;
+  max-height: 0;
+  overflow: hidden;
+  transition: max-height 0.34s var(--ease-out), margin 0.34s var(--ease-out);
+  margin-top: 0;
+  mask-image: linear-gradient(to bottom, transparent 0, black 22px);
+  -webkit-mask-image: linear-gradient(to bottom, transparent 0, black 22px);
+  display: flex;
+  flex-direction: column;
+  justify-content: flex-end;
+}
+
+#transcript-wrap.open {
+  max-height: 96px;
+  margin-top: 8px;
+}
+
+#transcript {
+  font-size: 15.5px;
+  line-height: 1.5;
+  font-weight: 450;
+  color: var(--ink);
+  letter-spacing: 0.005em;
+  max-width: 600px;
+  overflow-wrap: break-word;
+  padding-top: 6px;
+  padding-right: 4px;
+  min-height: 1.5em;
+}
+
+/* the trailing, still-in-progress words breathe slightly */
+#transcript .pending {
+  color: var(--ink-dim);
+  animation: word-breathe 1.8s ease-in-out infinite;
+}
+
+@keyframes word-breathe {
+  0%, 100% { opacity: 0.85; }
+  50% { opacity: 0.55; }
+}
+
+/* soft caret after the last word */
+#caret {
+  display: none;
+  width: 2px;
+  height: 1.05em;
+  border-radius: 1px;
+  background: linear-gradient(var(--amber), var(--coral));
+  box-shadow: 0 0 6px hsl(var(--hue) 90% 60% / 0.8);
+  position: absolute;
+  bottom: 4px;
+  animation: caret-blink 1.1s steps(2, jump-none) infinite;
+}
+
+@keyframes caret-blink {
+  0%, 100% { opacity: 1; }
+  50% { opacity: 0.25; }
+}
+
+/* -------------------------------------------------------------------- hint */
+
+#hint {
+  font-size: 11px;
+  font-weight: 500;
+  letter-spacing: 0.04em;
+  color: hsl(var(--hue) 70% 70% / 0.85);
+  max-height: 0;
+  overflow: hidden;
+  transition: max-height 0.3s var(--ease-out), margin 0.3s var(--ease-out);
+  margin-top: 0;
+}
+
+#hint.open {
+  max-height: 20px;
+  margin-top: 6px;
+}
+
+/* ==================================================================== mini
+   Persistent thin capsule: rests as a subtle sliver, swells awake when
+   listening. No text, no labels — just a few waveform bars. */
+
+body[data-mode="mini"] #stage { padding: 0 5px 6px; }
+body[data-mode="mini"] #glow { width: 200px; height: 70px; bottom: -18px; }
+
+body[data-mode="mini"] #capsule {
+  min-width: 0;
+  width: 66px;
+  max-width: none;
+  border-radius: 999px;
+  padding: 4px 10px;
+  background: linear-gradient(168deg, hsl(260 10% 11% / 0.97), hsl(260 14% 7% / 0.99));
+  transition:
+    width 0.34s var(--ease-spring),
+    padding 0.34s var(--ease-spring),
+    opacity 0.26s var(--ease-out),
+    background 0.34s var(--ease-out),
+    transform 0.38s var(--ease-spring);
+  transform: none;
+  opacity: 1;
+}
+
+body[data-mode="mini"] #capsule.visible { transform: none; }
+
+/* awake — swells slightly, bars come alive */
+body[data-mode="mini"] #capsule[data-state="listening"],
+body[data-mode="mini"] #capsule[data-state="finalizing"],
+body[data-mode="mini"] #capsule[data-state="inserting"] {
+  width: 138px;
+  padding: 8px 14px;
+  opacity: 1;
+  background: linear-gradient(168deg, hsl(260 10% 11% / 0.5), hsl(260 14% 7% / 0.62));
+}
+
+body[data-mode="mini"] #row-wave {
+  height: 16px;
+  gap: 0;
+  transition: height 0.34s var(--ease-spring);
+}
+
+body[data-mode="mini"] #capsule[data-state="listening"] #row-wave,
+body[data-mode="mini"] #capsule[data-state="finalizing"] #row-wave,
+body[data-mode="mini"] #capsule[data-state="inserting"] #row-wave {
+  height: 22px;
+}
+
+body[data-mode="mini"] #wave {
+  height: 100%;
+  min-width: 0;
+  opacity: 0;
+  transition: opacity 0.3s var(--ease-out);
+}
+
+body[data-mode="mini"] #capsule[data-state="listening"] #wave,
+body[data-mode="mini"] #capsule[data-state="finalizing"] #wave,
+body[data-mode="mini"] #capsule[data-state="inserting"] #wave {
+  opacity: 1;
+}
+
+body[data-mode="mini"] #brand,
+body[data-mode="mini"] #status,
+body[data-mode="mini"] #transcript-wrap,
+body[data-mode="mini"] #hint {
+  display: none;
+}

@@ -1,0 +1,23 @@
+[package]
+name = "fastt"
+version = "0.1.0"
+edition = "2024"
+
+[dependencies]
+cpal = "0.18.2"
+once_cell = "1.21.4"
+parking_lot = "0.13.0"
+ringbuf = "0.6.0"
+serde = "1.0.229"
+serde_json = "1.0.154"
+tauri = { version = "2.13.0", features = ["tray-icon", "image-png"] }
+tauri-plugin-single-instance = "2.5.5"
+windows-core = "0.101.0"
+windows = { version = "0.101.0", features = ["Win32_UI_Input_KeyboardAndMouse", "Win32_UI_WindowsAndMessaging", "Win32_System_DataExchange", "Win32_Foundation", "Win32_Media", "Win32_System_Threading", "Win32_System_SystemServices", "Win32_System_LibraryLoader", "Win32_Graphics_Gdi", "Win32_System_Registry", "Win32_System_Ole", "Win32_System_Memory", "Win32_Media_Audio", "Win32_Security", "Win32_Graphics_Dwm", "Foundation_Numerics", "UI_Composition", "UI_Composition_Desktop", "Win32_System_WinRT", "System"] }
+ort = { version = "2.0.0-rc.15", features = ["load-dynamic"] }
+rustfft = "6.4.1"
+ndarray = "0.17.2"
+
+[build-dependencies]
+png = "0.18.1"
+tauri-build = "2.8.0"

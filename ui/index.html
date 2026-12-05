@@ -1,0 +1,38 @@
+<!DOCTYPE html>
+<html lang="tr">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <link rel="stylesheet" href="overlay.css" />
+  <title>fastt</title>
+</head>
+<body>
+  <div id="stage">
+    <div id="glow"></div>
+    <div id="capsule">
+      <div id="noise"></div>
+      <div id="row-wave">
+        <div id="brand">
+          <svg width="14" height="14" viewBox="0 0 24 24" fill="none">
+            <rect x="3"  y="9"  width="3" height="6"  rx="1.5" fill="currentColor" opacity="0.55"/>
+            <rect x="8"  y="5"  width="3" height="14" rx="1.5" fill="currentColor"/>
+            <rect x="13" y="8"  width="3" height="9"  rx="1.5" fill="currentColor" opacity="0.8"/>
+            <rect x="18" y="11" width="3" height="4"  rx="1.5" fill="currentColor" opacity="0.4"/>
+          </svg>
+        </div>
+        <canvas id="wave"></canvas>
+        <div id="status">
+          <span id="status-dot"></span>
+          <span id="status-label">dinleniyor</span>
+        </div>
+      </div>
+      <div id="transcript-wrap">
+        <div id="transcript"></div>
+        <div id="caret"></div>
+      </div>
+      <div id="hint"></div>
+    </div>
+  </div>
+  <script src="overlay.js"></script>
+</body>
+</html>
