@@ -818,6 +818,108 @@
     });
   }
 
+  // -------------------------------------------------------------- test strip
+
+  function renderTestHint() {
+    const key = el('ts-key');
+    if (!key) return;
+    const modNames = { 17: 'ctrl', 16: 'shift', 18: 'alt' };
+    const parts = (config.hotkey_modifiers || []).map((m) => modNames[m] || '').filter(Boolean);
+    const pair = vkList.find(([vk]) => vk === config.hotkey_primary);
+    if (pair && pair[1]) parts.push(String(pair[1]).toLocaleLowerCase('tr'));
+    if (parts.length) key.textContent = parts.join(' + ');
+  }
+
+  // ------------------------------------------------ test dictation (in-app)
+
+  // The global keyboard hook cannot see keystrokes aimed at our own window,
+  // so the test strip tracks the configured combo with plain DOM key events
+  // and feeds them into the backend dispatcher via cmd_test_session.
+
+  const VK_CODE = {
+    0xA0: 'ShiftLeft', 0xA1: 'ShiftRight',
+    0xA2: 'ControlLeft', 0xA3: 'ControlRight',
+    0xA4: 'AltLeft', 0xA5: 'AltRight',
+    0x5B: 'MetaLeft', 0x5C: 'MetaRight',
+    0x20: 'Space', 0x0D: 'Enter', 0x09: 'Tab', 0x1B: 'Escape',
+    0x08: 'Backspace', 0x2E: 'Delete', 0x2D: 'Insert',
+    0x24: 'Home', 0x23: 'End', 0x21: 'PageUp', 0x22: 'PageDown',
+    0x25: 'ArrowLeft', 0x26: 'ArrowUp', 0x27: 'ArrowRight', 0x28: 'ArrowDown',
+    0x14: 'CapsLock', 0x2C: 'PrintScreen', 0x91: 'ScrollLock', 0x13: 'Pause',
+    0x90: 'NumLock', 0x5D: 'ContextMenu',
+  };
+
+  function vkToCode(vk) {
+    if (VK_CODE[vk]) return VK_CODE[vk];
+    if (vk >= 0x30 && vk <= 0x39) return 'Digit' + String.fromCharCode(vk);
+    if (vk >= 0x41 && vk <= 0x5A) return 'Key' + String.fromCharCode(vk);
+    if (vk >= 0x70 && vk <= 0x87) return 'F' + (vk - 0x6F);
+    if (vk >= 0x60 && vk <= 0x69) return 'Numpad' + (vk - 0x60);
+    return null;
+  }
+
+  function vkModName(vk) {
+    if (vk === 0x10 || vk === 0xA0 || vk === 0xA1) return 'Shift';
+    if (vk === 0x11 || vk === 0xA2 || vk === 0xA3) return 'Control';
+    if (vk === 0x12 || vk === 0xA4 || vk === 0xA5) return 'Alt';
+    if (vk === 0x5B || vk === 0x5C) return 'Meta';
+    return null;
+  }
+
+  function testKeyMatches(e, vk) {
+    // Generic modifier VKs (0x10-0x12) match either side via e.key;
+    // everything else matches the physical key via e.code.
+    if (vk >= 0x10 && vk <= 0x12) return e.key === vkModName(vk);
+    return e.code === vkToCode(vk);
+  }
+
+  let testHeld = false;
+
+  function wireTestHotkey() {
+    document.addEventListener('keydown', (e) => {
+      if (e.repeat || testHeld || !config.hotkey_primary) return;
+      if (!testKeyMatches(e, config.hotkey_primary)) return;
+      const modsOk = (config.hotkey_modifiers || []).every((m) => {
+        const name = vkModName(m);
+        return name ? e.getModifierState(name) : false;
+      });
+      if (!modsOk) return;
+      testHeld = true;
+      e.preventDefault();
+      inv('cmd_test_session', { start: true });
+    });
+    document.addEventListener('keyup', (e) => {
+      if (!testHeld || !testKeyMatches(e, config.hotkey_primary)) return;
+      testHeld = false;
+      inv('cmd_test_session', { start: false });
+    });
+    // If the window loses focus mid-hold, release so the session cannot wedge.
+    window.addEventListener('blur', () => {
+      if (!testHeld) return;
+      testHeld = false;
+      inv('cmd_test_session', { start: false });
+    });
+  }
+
+  function listenTestFinal() {
+    if (!evt || !evt.listen) return;
+    // Overlay state doubles as the strip's recording glow.
+    evt.listen('fastt://state', (ev) => {
+      const strip = el('teststrip');
+      if (strip) strip.classList.toggle('rec', ev.payload === 'listening');
+    });
+    evt.listen('fastt://test-final', (ev) => {
+      const inp = el('test-input');
+      const text = String((ev && ev.payload) || '');
+      if (!inp || !text) return;
+      const start = inp.selectionStart == null ? inp.value.length : inp.selectionStart;
+      const end = inp.selectionEnd == null ? start : inp.selectionEnd;
+      const gap = start > 0 && !/s$/.test(inp.value.slice(0, start)) ? ' ' : '';
+      inp.value = inp.value.slice(0, start) + gap + text + inp.value.slice(end);
+      inp.selectionStart = inp.selectionEnd = start + gap.length + text.length;
+      inp.focus();
+    });
+  }
 
   // -------------------------------------------------------------- navigation
 
@@ -859,6 +961,7 @@
     const pk = el('primary-key');
     if (pk) pk.addEventListener('change', (e) => {
       config.hotkey_primary = Number(e.target.value);
+      renderTestHint();
       save();
     });
 
@@ -869,7 +972,8 @@
         if (i >= 0) config.hotkey_modifiers.splice(i, 1);
         else config.hotkey_modifiers.push(mod);
         chip.classList.toggle('on');
-          save();
+        renderTestHint();
+        save();
       });
     });
 
@@ -978,6 +1082,14 @@
       renderAppRows(true);
     });
 
+    // test strip — click anywhere on the bar to focus the input
+    const strip = el('teststrip');
+    const testInput = el('test-input');
+    if (strip && testInput) {
+      strip.addEventListener('click', (e) => {
+        if (e.target !== testInput) testInput.focus();
+      });
+    }
   }
 
   async function boot() {
@@ -1007,8 +1119,11 @@
     await renderModels();
     renderAppRows();
     renderViStatus();
+    renderTestHint();
     buildCalibMeter();
     listenCalibEvents();
+    wireTestHotkey();
+    listenTestFinal();
     wire();
     startWaveLoop();
   }

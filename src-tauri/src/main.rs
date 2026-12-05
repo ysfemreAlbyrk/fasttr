@@ -49,6 +49,10 @@ struct Shared {
     session_toggled: AtomicBool,
     /// Foreground exe name captured when the session started.
     session_app: ParkingMutex<String>,
+    /// Sender into the hotkey dispatcher — lets the settings window inject
+    /// Pressed/Released from its own key listeners (global hook cannot see
+    /// keypresses while our own window is focused).
+    hk_tx: ParkingMutex<Option<mpsc::Sender<HotkeyEvent>>>,
 }
 
 const HOLD_THRESHOLD_MS: u128 = 280;
@@ -88,6 +92,7 @@ fn main() {
                 model_ready: AtomicBool::new(false),
                 session_toggled: AtomicBool::new(false),
                 session_app: ParkingMutex::new(String::new()),
+                hk_tx: ParkingMutex::new(None),
             });
             app.manage(shared.clone());
 
@@ -121,7 +126,8 @@ fn main() {
             // --- hotkey listener ------------------------------------------
             let binding = shared.config.lock().binding();
             let (hk_tx, hk_rx) = mpsc::channel::<HotkeyEvent>();
-            hotkey::start(binding, hk_tx);
+            hotkey::start(binding, hk_tx.clone());
+            *shared.hk_tx.lock() = Some(hk_tx);
             spawn_hotkey_dispatcher(app_handle.clone(), shared.clone(), hk_rx);
             spawn_app_watcher(shared.clone());
 
@@ -140,6 +146,7 @@ fn main() {
             cmd_clear_history,
             cmd_start_calibration,
             cmd_clear_enrollment,
+            cmd_test_session,
         ])
         .run(tauri::generate_context!())
         .expect("error while running fastt");
@@ -449,6 +456,18 @@ fn handle_final(app: &AppHandle, shared: &Arc<Shared>, text: String) {
     let restore = shared.config.lock().restore_clipboard;
     let session_app = shared.session_app.lock().clone();
     log_history(&session_app, &text);
+    if session_app == "fastt.exe" {
+        // Self-targeted session (settings test strip): the frontend inserts
+        // the text itself via fastt://test-final — a SendInput paste would
+        // land on whatever element happens to be focused.
+        let _ = app.emit("fastt://test-final", text);
+        if shared.config.lock().sounds {
+            sounds::play_done();
+        }
+        emit_overlay(app, "fastt://state", "hidden".to_string());
+        hide_overlay(app, shared);
+        return;
+    }
     let app = app.clone();
     let shared = shared.clone();
     thread::spawn(move || {
@@ -944,6 +963,20 @@ fn cmd_enrollment_status() -> bool {
         .metadata()
         .map(|m| m.len() > 4096)
         .unwrap_or(false)
+}
+
+/// Settings-window dictation trigger: the global low-level hook never sees
+/// keystrokes aimed at our own window, so the settings frontend tracks the
+/// configured combo in JS and feeds events into the same dispatcher.
+#[tauri::command]
+fn cmd_test_session(shared: tauri::State<'_, Arc<Shared>>, start: bool) {
+    if let Some(tx) = shared.hk_tx.lock().as_ref() {
+        let _ = tx.send(if start {
+            HotkeyEvent::Pressed
+        } else {
+            HotkeyEvent::Released
+        });
+    }
 }
 
 #[tauri::command]
