@@ -55,14 +55,20 @@ Hiçbir model dosyası repoda yok — ilk kurulumda uygulama içi **Modeller** s
 
 ## Kaynak kodla çalıştırma
 
-Gereksinimler: Rust toolchain, Windows 10/11.
+Gereksinimler: Rust toolchain, Windows 10/11 veya macOS (Apple Silicon).
 
 ```bash
+# macOS'ta önce native kütüphaneleri indir (tek seferlik):
+./deps/fetch-sherpa-macos.sh
+
 cd src-tauri
 cargo run
 ```
 
-`sherpa-onnx` native bağımlılıkları `deps/` altında repoya dahildir (build script oradan kopyalar).
+Windows `sherpa-onnx` kütüphaneleri `deps/` altında repoya dahildir; macOS arm64
+dylib'leri repo boyutunu şişirmemek için script ile indirilir (build script
+target'a göre doğrusunu kopyalar). macOS'ta ilk açılışta **Erişilebilirlik**
+izni ister — global kısayol ve metin enjeksiyonu buna bağlı.
 
 ## Mimari
 

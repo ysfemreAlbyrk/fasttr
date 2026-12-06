@@ -26,3 +26,7 @@ test.weba
 dl-status.txt
 shot*.png
 /settings.css
+
+# macOS sherpa dylibs — fetch via deps/fetch-sherpa-macos.sh (33MB binary,
+# kept out of git history; Windows libs are vendored)
+deps/sherpa-onnx-*-osx-*/
