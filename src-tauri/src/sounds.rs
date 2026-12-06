@@ -1,7 +1,5 @@
 //! Subtle audio cues for recording start/stop — synthesized in memory and
-//! played with WinMM PlaySound (no assets, no extra dependencies).
-use windows::core::PCWSTR;
-use windows::Win32::Media::Audio::{PlaySoundW, SND_ASYNC, SND_MEMORY, SND_NODEFAULT};
+//! played with platform-native sound output (no assets, no extra dependencies).
 fn synth_wav(freqs: &[(f32, f32)], duration_ms: u32) -> Vec<u8> {
     // gliding sine blips: (start_hz, end_hz) segments concatenated
     let rate = 22050u32;
@@ -71,8 +69,7 @@ fn play(bytes: &[u8]) {
 /// Subprocess latency is fine for UI feedback (not on the dictation path).
 #[cfg(target_os = "macos")]
 fn play(bytes: &[u8]) {
-    let path = crate::platform::config_dir()
-        .join(format!("snd-{}.wav", bytes.len()));
+    let path = crate::platform::config_dir().join(format!("snd-{}.wav", bytes.len()));
     if !path.exists() {
         let _ = std::fs::create_dir_all(crate::platform::config_dir());
         if std::fs::write(&path, bytes).is_err() {
@@ -95,4 +92,17 @@ pub fn play_stop() {
 /// Tiny high tick — text inserted.
 pub fn play_done() {
     play(&synth_wav(&[(990.0, 1180.0)], 70));
+}
+
+#[cfg(test)]
+mod tests {
+    use super::synth_wav;
+
+    #[test]
+    fn synth_wav_writes_valid_pcm_container() {
+        let wav = synth_wav(&[(440.0, 440.0)], 100);
+        assert_eq!(&wav[0..4], b"RIFF");
+        assert_eq!(&wav[8..12], b"WAVE");
+        assert!(wav.len() > 44);
+    }
 }

@@ -5,9 +5,9 @@
 <h1 align="center">fasttr</h1>
 
 <p align="center">
-  Windows için tamamen <b>yerel</b> çalışan Türkçe bas-konuş dikte uygulaması.<br/>
+  Windows ve macOS için tamamen <b>yerel</b> çalışan Türkçe bas-konuş dikte uygulaması.<br/>
   Tuşa bas, konuş, bırak — metin odaklanmış uygulamaya yapışır.<br/>
-  <sub>fully local Turkish push-to-talk dictation for Windows</sub>
+  <sub>fully local Turkish push-to-talk dictation for Windows and macOS</sub>
 </p>
 
 <p align="center">
@@ -51,34 +51,31 @@ Hiçbir model dosyası repoda yok — ilk kurulumda uygulama içi **Modeller** s
 | Voice Isolator | ses izolasyonu | [Scicom-intl/voice-isolator-cpu](https://huggingface.co/Scicom-intl/voice-isolator-cpu) | ~28 MB |
 | VoxLock | ses izolasyonu | [arbazsiddiqui/voxlock](https://huggingface.co/arbazsiddiqui/voxlock) | ~79 MB |
 
-İndirilenler `%APPDATA%/fasttr/models/` altına yerleşir.
+İndirilenler Windows'ta `%APPDATA%/fasttr/models/`, macOS'ta `~/Library/Application Support/fasttr/models/` altına yerleşir.
 
 ## Kaynak kodla çalıştırma
 
 Gereksinimler: Rust toolchain, Windows 10/11 veya macOS (Apple Silicon).
 
 ```bash
-# macOS'ta önce native kütüphaneleri indir (tek seferlik):
-./deps/fetch-sherpa-macos.sh
-
 cd src-tauri
 cargo run
 ```
 
-Windows `sherpa-onnx` kütüphaneleri `deps/` altında repoya dahildir; macOS arm64
-dylib'leri repo boyutunu şişirmemek için script ile indirilir (build script
-target'a göre doğrusunu kopyalar). macOS'ta ilk açılışta **Erişilebilirlik**
-izni ister — global kısayol ve metin enjeksiyonu buna bağlı.
+Windows ve macOS arm64 `sherpa-onnx` kütüphaneleri `deps/` altında repoya
+dahildir; build script target'a göre doğrusunu kopyalar ve macOS bundle'a da
+gömülür. macOS'ta ilk açılışta **Erişilebilirlik** izni ister — global
+kısayol ve metin enjeksiyonu buna bağlı.
 
 ## Mimari
 
 Rust + Tauri 2.x. Üç ana iş parçacığı:
 
-- **hook thread** — `WH_KEYBOARD_LL` global kısayol, swallow destekli
+- **hook thread** — Windows'da `WH_KEYBOARD_LL`, macOS'ta `CGEventTap` global kısayol; swallow destekli
 - **audio thread** — cpal capture → ring buffer → engine
 - **engine thread** — sherpa-onnx streaming recognizer (hotwords, per-app model swap, kalibrasyon) + opsiyonel ses izolasyonu (Rust port'u: STFT + streaming KV-transformer + overlap-add)
 
-Metin enjeksiyonu panoya yaz + `SendInput` Ctrl+V — her uygulamada çalışır.
+Metin enjeksiyonu panoya yaz + platform kısayolu ile yapıştırma (Windows `SendInput` Ctrl+V, macOS `CGEventPost` Cmd+V) — her uygulamada çalışır.
 
 ## Gizlilik
 

@@ -68,7 +68,7 @@ pub fn set_launch_at_startup(enable: bool) {
         Err(_) => return,
     };
     let dir = home.join("Library/LaunchAgents");
-    let plist = dir.join("dev.fasttr.app.plist");
+    let plist = dir.join("dev.fasttr.plist");
     if !enable {
         let _ = std::fs::remove_file(&plist);
         return;
@@ -83,7 +83,7 @@ pub fn set_launch_at_startup(enable: bool) {
 <plist version="1.0">
 <dict>
     <key>Label</key>
-    <string>dev.fasttr.app</string>
+    <string>dev.fasttr</string>
     <key>ProgramArguments</key>
     <array>
         <string>{}</string>
@@ -180,7 +180,9 @@ pub fn request_input_capture_permission() {
         let value = CFBoolean::true_value();
         let pairs = [(key.as_CFType(), value.as_CFType())];
         let dict = CFDictionary::from_CFType_pairs(&pairs);
-        AXIsProcessTrustedWithOptions(dict.as_concrete_TypeRef() as core_foundation::base::CFTypeRef);
+        AXIsProcessTrustedWithOptions(
+            dict.as_concrete_TypeRef() as core_foundation::base::CFTypeRef
+        );
         CGRequestListenEventAccess();
     }
 }

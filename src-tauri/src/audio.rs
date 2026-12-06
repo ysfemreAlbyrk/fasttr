@@ -15,6 +15,15 @@ use ringbuf::HeapRb;
 
 pub const TARGET_SAMPLE_RATE: u32 = 16000;
 
+/// cpal's Display impl panics through `to_string()` when a backend can't
+/// resolve the device name (observed with macOS virtual audio devices).
+fn device_label(device: &cpal::Device) -> String {
+    device
+        .description()
+        .map(|d| d.name().to_owned())
+        .unwrap_or_else(|_| "unknown input".to_string())
+}
+
 pub struct AudioCapture {
     _stream: cpal::Stream,
     pub input_sample_rate: u32,
@@ -35,7 +44,7 @@ pub fn start_capture(
             let mut found = None;
             if let Ok(devices) = host.input_devices() {
                 for d in devices {
-                    if d.to_string() == name {
+                    if device_label(&d) == name {
                         found = Some(d);
                         break;
                     }
@@ -57,7 +66,7 @@ pub fn start_capture(
             .ok_or_else(|| "varsayılan mikrofon yok".to_string())?,
     };
 
-    let device_name = device.to_string();
+    let device_name = device_label(&device);
 
     let supported = device
         .default_input_config()
@@ -100,10 +109,8 @@ pub fn start_capture(
                 .build_input_stream(
                     config,
                     move |data: &[i16], _| {
-                        let f: Vec<f32> = data
-                            .iter()
-                            .map(|s| *s as f32 / i16::MAX as f32)
-                            .collect();
+                        let f: Vec<f32> =
+                            data.iter().map(|s| *s as f32 / i16::MAX as f32).collect();
                         push_mono(&f, channels, &prod, &warned);
                     },
                     err_cb,
@@ -184,11 +191,11 @@ pub fn list_input_devices() -> Vec<String> {
     let mut out = Vec::new();
     if let Ok(devices) = host.input_devices() {
         for d in devices {
-            out.push(d.to_string());
+            out.push(device_label(&d));
         }
     }
     if let Some(def) = host.default_input_device() {
-        let name = def.to_string();
+        let name = device_label(&def);
         if !out.contains(&name) {
             out.push(name);
         }
@@ -225,7 +232,7 @@ impl Resampler {
         let mut kernel = vec![0f32; lut_len];
         for i in 0..lut_len {
             let t = i as f64 / lut_per_sample; // distance in input samples, >= 0
-            // Ideal decimating sinc, cutoff scaled by 1/ratio.
+                                               // Ideal decimating sinc, cutoff scaled by 1/ratio.
             let x = t / ratio;
             let sinc = if x.abs() < 1e-9 {
                 1.0
@@ -325,5 +332,21 @@ impl Resampler {
         }
 
         out
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::Resampler;
+
+    #[test]
+    fn resampler_produces_finite_output_near_rate_ratio() {
+        let mut rs = Resampler::new(48_000, 16_000);
+        let input: Vec<f32> = (0..4_800).map(|i| (i as f32 * 0.03).sin() * 0.4).collect();
+        let out = rs.push(&input);
+        assert!(!out.is_empty());
+        assert!(out.iter().all(|x| x.is_finite()));
+        let ratio = out.len() as f32 / input.len() as f32;
+        assert!((0.27..0.40).contains(&ratio), "ratio was {ratio}");
     }
 }

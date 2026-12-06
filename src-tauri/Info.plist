@@ -4,7 +4,7 @@
 <dict>
     <key>NSMicrophoneUsageDescription</key>
     <string>fasttr mikrofonu yalnızca dikte sırasında sesi yazıya çevirmek için kullanır.</string>
-    <key>NSSystemAdministrationUsageDescription</key>
-    <string>fasttr, yazılan metni odaktaki uygulamaya aktarmak için erişilebilirlik iznine ihtiyaç duyar.</string>
+    <key>NSInputMonitoringUsageDescription</key>
+    <string>fasttr, bas-konuş kısayolunu küresel olarak algılamak için klavye girdisini izler.</string>
 </dict>
 </plist>

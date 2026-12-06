@@ -1,10 +1,10 @@
-//! Update check against the GitHub Releases API, via curl.exe.
+//! Update check against the GitHub Releases API, via curl.
 //!
-//! `check()` hits `/releases/latest`, compares semver, and picks an
-//! installer asset when the release ships one (preferring names that look
-//! like setup/nsis/msi, then any .exe). `apply()` downloads the asset to
-//! %TEMP% with `fasttr://update-dl` progress events, launches it, and the
-//! caller exits the app. Without an asset the release page opens instead.
+//! `check()` hits `/releases/latest`, compares semver, and picks the native
+//! package for the current OS when the release ships one. `apply()` downloads
+//! the asset to the temp dir with `fasttr://update-dl` progress events, opens
+//! it with the OS handler, and the caller exits the app. Without an asset the
+//! release page opens instead.
 use serde::Serialize;
 use std::fs;
 use std::path::PathBuf;
@@ -83,7 +83,7 @@ pub fn check() -> UpdateInfo {
         .and_then(|b| b.as_str())
         .map(|b| b.chars().take(600).collect())
         .unwrap_or_default();
-    // Prefer an installer-looking asset, fall back to any .exe.
+    // Pick the native package for the current OS when the release ships one.
     if let Some(assets) = json.get("assets").and_then(|a| a.as_array()) {
         let mut pick: Option<(String, String)> = None;
         for a in assets {
@@ -98,14 +98,19 @@ pub fn check() -> UpdateInfo {
                 .unwrap_or_default()
                 .to_string();
             let low = name.to_lowercase();
-            let looks_installer =
-                low.contains("setup") || low.contains("nsis") || low.ends_with(".msi");
-            if looks_installer && dl.starts_with("https://") {
+            let matches_platform = if cfg!(target_os = "macos") {
+                low.ends_with(".dmg")
+            } else if cfg!(windows) {
+                low.contains("setup")
+                    || low.contains("nsis")
+                    || low.ends_with(".msi")
+                    || low.ends_with(".exe")
+            } else {
+                low.ends_with(".appimage") || low.ends_with(".deb") || low.ends_with(".rpm")
+            };
+            if matches_platform && dl.starts_with("https://") {
                 pick = Some((dl, name));
                 break;
-            }
-            if pick.is_none() && low.ends_with(".exe") && dl.starts_with("https://") {
-                pick = Some((dl, name));
             }
         }
         if let Some((dl, name)) = pick {
@@ -138,15 +143,27 @@ pub fn apply(app: tauri::AppHandle, url: String, name: String) -> Result<(), Str
     }
     let safe: String = name
         .chars()
-        .map(|c| if c.is_ascii_alphanumeric() || c == '.' || c == '-' || c == '_' { c } else { '_' })
+        .map(|c| {
+            if c.is_ascii_alphanumeric() || c == '.' || c == '-' || c == '_' {
+                c
+            } else {
+                '_'
+            }
+        })
         .collect();
     let dest: PathBuf = std::env::temp_dir().join(format!("fasttr-update-{safe}"));
     std::thread::spawn(move || {
         let fail = |msg: String| {
             eprintln!("[update] {msg}");
-            emit_dl(&app, serde_json::json!({"done": true, "ok": false, "error": msg}));
+            emit_dl(
+                &app,
+                serde_json::json!({"done": true, "ok": false, "error": msg}),
+            );
         };
-        emit_dl(&app, serde_json::json!({"done": false, "downloaded": 0, "total": 0}));
+        emit_dl(
+            &app,
+            serde_json::json!({"done": false, "downloaded": 0, "total": 0}),
+        );
         let child = Command::new(crate::platform::curl_cmd())
             .args(["-sL", "--fail", "-o"])
             .arg(&dest)
@@ -177,10 +194,31 @@ pub fn apply(app: tauri::AppHandle, url: String, name: String) -> Result<(), Str
             }
         }
         emit_dl(&app, serde_json::json!({"done": true, "ok": true}));
-        // Launch the installer; the app exits a moment later.
-        let _ = Command::new("cmd").args(["/c", "start", ""]).arg(&dest).spawn();
+        // Open the downloaded package with the OS handler; the app exits a
+        // moment later. On macOS this mounts the DMG for the drag-install.
+        #[cfg(windows)]
+        let _ = Command::new("cmd")
+            .args(["/c", "start", ""])
+            .arg(&dest)
+            .spawn();
+        #[cfg(target_os = "macos")]
+        let _ = Command::new("open").arg(&dest).spawn();
+        #[cfg(not(any(windows, target_os = "macos")))]
+        let _ = Command::new("xdg-open").arg(&dest).spawn();
         std::thread::sleep(std::time::Duration::from_millis(1200));
         app.exit(0);
     });
     Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::semver;
+
+    #[test]
+    fn semver_accepts_v_prefix_and_prerelease() {
+        assert_eq!(semver("v0.1.0"), Some((0, 1, 0)));
+        assert_eq!(semver("1.2.3-beta"), Some((1, 2, 3)));
+        assert!(semver("not-a-version").is_none());
+    }
 }
