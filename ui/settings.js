@@ -14,6 +14,7 @@
     launch_at_startup: false,
     accent_hue: 28,
     overlay_mode: 'full',
+    overlay_idle_visibility: 'auto',
     isolation_engine: 'off',
     accent_neutral: '',
     wave_theme: 'bars',
@@ -154,6 +155,9 @@
   function renderMode() {
     document.querySelectorAll('#mode-seg .seg-btn').forEach((btn) => {
       btn.classList.toggle('on', btn.dataset.mode === (config.overlay_mode || 'full'));
+    });
+    document.querySelectorAll('#idle-seg .seg-btn').forEach((btn) => {
+      btn.classList.toggle('on', btn.dataset.idle === (config.overlay_idle_visibility || 'auto'));
     });
   }
 
@@ -1344,6 +1348,14 @@
     document.querySelectorAll('#mode-seg .seg-btn').forEach((btn) => {
       btn.addEventListener('click', () => {
         config.overlay_mode = btn.dataset.mode;
+        renderMode();
+        save();
+      });
+    });
+
+    document.querySelectorAll('#idle-seg .seg-btn').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        config.overlay_idle_visibility = btn.dataset.idle;
         renderMode();
         save();
       });

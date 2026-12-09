@@ -281,7 +281,6 @@ body[data-mode="mini"] #capsule {
     background 0.34s var(--ease-out),
     transform 0.38s var(--ease-spring);
   transform: none;
-  opacity: 1;
 }
 
 body[data-mode="mini"] #capsule.visible { transform: none; }

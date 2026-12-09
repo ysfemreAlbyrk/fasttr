@@ -28,6 +28,8 @@
 
   let state = 'hidden';
   let mode = 'full';        // 'full' | 'mini'
+  let idleVisibility = 'auto'; // 'auto' | 'always' | 'hidden'
+  let idleVisible = false;
   let micLevel = 0;
   let level = 0;
   let hue = 28;
@@ -477,21 +479,17 @@
     inserting: 'hazır',
   };
 
+  function refreshIdleVisible() {
+    idleVisible = idleVisibility === 'always'
+      || (idleVisibility === 'auto' && mode === 'mini');
+    document.body.dataset.idleVisible = idleVisible ? 'true' : 'false';
+  }
+
   function setState(next) {
     state = next;
     capsule.dataset.state = next;
 
-    if (mode === 'mini') {
-      // mini is persistent: "hidden" just relaxes back to idle presence
-      capsule.classList.add('visible');
-      stage.classList.add('visible');
-      statusEl.style.display = 'none';
-      startLoop();
-      measureAndReport();
-      return;
-    }
-
-    if (next === 'hidden') {
+    if (next === 'hidden' && !idleVisible) {
       capsule.classList.remove('visible');
       capsule.classList.add('leaving');
       stage.classList.remove('visible');
@@ -500,9 +498,10 @@
       capsule.classList.remove('leaving');
       capsule.classList.add('visible');
       stage.classList.add('visible');
-      statusLabel.textContent = LABELS[next] || next;
+      statusLabel.textContent = next === 'hidden' ? 'beklemede' : (LABELS[next] || next);
       startLoop();
     }
+    if (mode === 'mini') statusEl.style.display = 'none';
     measureAndReport();
   }
 
@@ -520,20 +519,18 @@
   function applyMode(nextMode) {
     mode = nextMode;
     document.body.dataset.mode = mode;
+    refreshIdleVisible();
     transcriptWrap.classList.remove('open');
     transcriptEl.innerHTML = '';
     resizeCanvas();
-    if (mode === 'mini') {
+    statusEl.style.display = mode === 'mini' ? 'none' : '';
+    if (state !== 'hidden' || idleVisible) {
       capsule.classList.add('visible');
       stage.classList.add('visible');
-      statusEl.style.display = 'none';
       startLoop();
     } else {
-      statusEl.style.display = '';
-      if (state === 'hidden') {
-        capsule.classList.remove('visible');
-        stage.classList.remove('visible');
-      }
+      capsule.classList.remove('visible');
+      stage.classList.remove('visible');
     }
     measureAndReport();
   }
@@ -561,6 +558,11 @@
     // the backend historically sends {mode}, the full config object uses
     // overlay_mode — accept both; reapply only on actual change so an
     // unrelated settings save doesn't wipe a live transcript.
+    if (p.overlay_idle_visibility != null && p.overlay_idle_visibility !== idleVisibility) {
+      idleVisibility = p.overlay_idle_visibility;
+      refreshIdleVisible();
+      setState(state);
+    }
     const nextMode = p.overlay_mode || p.mode;
     if (nextMode && nextMode !== mode) applyMode(nextMode);
   }
@@ -571,8 +573,10 @@
       hue = cfg.accent_hue ?? 28;
       accentNeutral = cfg.accent_neutral || '';
       waveTheme = cfg.wave_theme === 'string' ? 'string' : 'bars';
+      idleVisibility = cfg.overlay_idle_visibility || 'auto';
       applyAccent();
       applyTheme(waveTheme);
+      refreshIdleVisible();
       applyMode(cfg.overlay_mode === 'mini' ? 'mini' : 'full');
     } catch (e) { /* defaults */ }
 

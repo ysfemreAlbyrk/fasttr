@@ -13,6 +13,7 @@ NEW fields:
   "accent_neutral": "",              // "" | "white" | "black" — neutral accent, overrides hue when set
   "wave_theme": "bars",              // "bars" | "string"
   "overlay_position": "bottom-center", // "top-left"|"top-center"|"top-right"|"center-left"|"center-center"|"center-right"|"bottom-left"|"bottom-center"|"bottom-right"
+  "overlay_idle_visibility": "auto",   // "auto" | "always" | "hidden" — idle overlay visibility
   "voice_commands": true,            // hold-mode full-utterance commands ("geri al" etc.)
   "dictionary": [
     { "kind": "hotword",  "phrase": "VoxLock", "replacement": "", "app": "" },

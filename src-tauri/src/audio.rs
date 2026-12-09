@@ -25,15 +25,25 @@ fn device_label(device: &cpal::Device) -> String {
 }
 
 pub struct AudioCapture {
-    _stream: cpal::Stream,
+    stream: cpal::Stream,
     pub input_sample_rate: u32,
     pub device_name: String,
 }
 
-/// Open the given (or default) input device and start capturing mono f32
-/// samples into the ring buffer producer. Returns the capture handle plus
-/// the consumer side. Capture runs continuously; the engine decides when to
-/// consume (and discards audio while idle).
+impl AudioCapture {
+    pub fn set_active(&self, active: bool) -> Result<(), String> {
+        let result = if active {
+            self.stream.play()
+        } else {
+            self.stream.pause()
+        };
+        result.map_err(|e| format!("mikrofon akışı güncellenemedi: {e}"))
+    }
+}
+
+/// Open the given (or default) input device without starting the stream.
+/// The backend starts capture only for dictation/calibration so macOS does
+/// not report continuous microphone use while fasttr is merely running.
 pub fn start_capture(
     device_name_filter: Option<&str>,
 ) -> Result<(AudioCapture, ringbuf::HeapCons<f32>), String> {
@@ -139,13 +149,9 @@ pub fn start_capture(
         other => return Err(format!("desteklenmeyen örnek formatı: {other:?}")),
     };
 
-    stream
-        .play()
-        .map_err(|e| format!("mikrofon başlatılamadı: {e}"))?;
-
     Ok((
         AudioCapture {
-            _stream: stream,
+            stream,
             input_sample_rate: sample_rate,
             device_name,
         },

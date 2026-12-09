@@ -40,6 +40,7 @@ struct Shared {
     engine_cmd: ParkingMutex<Option<std::sync::mpsc::Sender<EngineCommand>>>,
     capture: ParkingMutex<Option<audio::AudioCapture>>,
     model_ready: AtomicBool,
+    calibration_active: AtomicBool,
     /// Whether the active/last session was toggle-locked (vs hold-to-talk).
     session_toggled: AtomicBool,
     /// Foreground exe name captured when the session started.
@@ -71,6 +72,8 @@ fn main() {
     tauri::Builder::default()
         .plugin(tauri_plugin_single_instance::init(|_app, _args, _cwd| {}))
         .setup(move |app| {
+            #[cfg(target_os = "macos")]
+            app.set_activation_policy(tauri::ActivationPolicy::Accessory);
             let app_handle = app.handle().clone();
             // --- shared state -------------------------------------------
             let shared = Arc::new(Shared {
@@ -79,6 +82,7 @@ fn main() {
                 engine_cmd: ParkingMutex::new(None),
                 capture: ParkingMutex::new(None),
                 model_ready: AtomicBool::new(false),
+                calibration_active: AtomicBool::new(false),
                 session_toggled: AtomicBool::new(false),
                 session_app: ParkingMutex::new(String::new()),
                 hk_tx: ParkingMutex::new(None),
@@ -87,11 +91,11 @@ fn main() {
             // --- overlay window ------------------------------------------
             build_overlay_window(&app_handle);
             build_tray(&app_handle)?;
-            // Mini mode is persistent — show it right away, bottom-center.
-            if config.overlay_mode == "mini" {
-                place_overlay(&app_handle, true);
-                let (w, h) = mode_window_size(true);
-                rough_shape(&app_handle, w, h, true);
+            if idle_overlay_visible(&config) {
+                let mini = config.overlay_mode == "mini";
+                place_overlay(&app_handle, mini);
+                let (w, h) = mode_window_size(mini);
+                rough_shape(&app_handle, w, h, mini);
                 if let Some(w) = overlay_window(&app_handle) {
                     let _ = w.show();
                 }
@@ -245,6 +249,8 @@ fn start_engine(
                     handle_final(&app, &shared, text);
                 }
                 EngineEvent::CalibrationDone(ok) => {
+                    shared.calibration_active.store(false, Ordering::SeqCst);
+                    stop_capture_if_idle(&shared);
                     let _ = app.emit("fasttr://calibration", ok);
                 }
                 EngineEvent::ModelReady(res) => {
@@ -349,7 +355,10 @@ fn begin_recording(app: &AppHandle, shared: &Arc<Shared>) {
     *shared.session_app.lock() = fg.clone();
     shared.session_toggled.store(false, Ordering::SeqCst);
     if let Some(tx) = shared.engine_cmd.lock().as_ref() {
-        let _ = tx.send(EngineCommand::StartSession { app: fg });
+        set_capture_active(shared, true);
+        if tx.send(EngineCommand::StartSession { app: fg }).is_err() {
+            set_capture_active(shared, false);
+        }
     }
 }
 fn finish_recording(app: &AppHandle, shared: &Arc<Shared>) {
@@ -489,9 +498,30 @@ fn show_overlay(app: &AppHandle) {
         let _ = w.show();
     }
 }
+fn idle_overlay_visible(config: &AppConfig) -> bool {
+    match config.overlay_idle_visibility.as_str() {
+        "always" => true,
+        "hidden" => false,
+        _ => config.overlay_mode == "mini",
+    }
+}
+fn set_capture_active(shared: &Arc<Shared>, active: bool) {
+    if let Some(capture) = shared.capture.lock().as_ref() {
+        if let Err(e) = capture.set_active(active) {
+            eprintln!("[audio] {e}");
+        }
+    }
+}
+fn stop_capture_if_idle(shared: &Arc<Shared>) {
+    if matches!(*shared.state.lock(), RecState::Idle)
+        && !shared.calibration_active.load(Ordering::SeqCst)
+    {
+        set_capture_active(shared, false);
+    }
+}
 fn hide_overlay(app: &AppHandle, shared: &Arc<Shared>) {
-    // Mini mode is persistent — the capsule just relaxes back to idle size.
-    if shared.config.lock().overlay_mode == "mini" {
+    stop_capture_if_idle(shared);
+    if idle_overlay_visible(&shared.config.lock()) {
         return;
     }
     let app = app.clone();
@@ -563,19 +593,26 @@ fn layout_overlay(app: &AppHandle, width: f64, height: f64) {
         let mut parts = pos.split('-');
         let vert = parts.next().unwrap_or("bottom");
         let horiz = parts.next().unwrap_or("center");
-        let margin = 30.0 * scale;
+        // macOS reports display bounds in points, which already match
+        // LogicalPosition. Windows reports physical pixels, so those need
+        // conversion through the monitor scale factor.
+        let unit_scale = if cfg!(target_os = "macos") { 1.0 } else { scale };
+        let margin = 30.0 * unit_scale;
         let x_phys = match horiz {
             "left" => wx + margin,
-            "right" => wx + ww - width * scale - margin,
-            _ => wx + (ww - width * scale) / 2.0,
+            "right" => wx + ww - width * unit_scale - margin,
+            _ => wx + (ww - width * unit_scale) / 2.0,
         };
         let y_phys = match vert {
             "top" => wy + margin,
-            "center" => wy + (wh - height * scale) / 2.0,
-            _ => wy + wh - height * scale - margin,
+            "center" => wy + (wh - height * unit_scale) / 2.0,
+            _ => wy + wh - height * unit_scale - margin,
         };
         let _ = w.set_size(tauri::LogicalSize::new(width, height));
-        let _ = w.set_position(tauri::LogicalPosition::new(x_phys / scale, y_phys / scale));
+        let _ = w.set_position(tauri::LogicalPosition::new(
+            x_phys / unit_scale,
+            y_phys / unit_scale,
+        ));
         return;
     }
     // Fallback: primary monitor bottom-center.
@@ -617,13 +654,16 @@ fn open_settings(app: &AppHandle) {
         let _ = w.set_focus();
         return;
     }
-    let _ = WebviewWindowBuilder::new(app, "settings", WebviewUrl::App("settings.html".into()))
+    let win = WebviewWindowBuilder::new(app, "settings", WebviewUrl::App("settings.html".into()))
         .title("fasttr ayarlar")
         .decorations(true)
         .resizable(true)
         .inner_size(780.0, 620.0)
         .visible(true)
         .build();
+    if let Ok(w) = win {
+        let _ = w.set_focus();
+    }
 }
 // ---------------------------------------------------------------------------
 // Helpers
@@ -644,9 +684,13 @@ fn cmd_set_config(
     shared: tauri::State<'_, Arc<Shared>>,
     config: AppConfig,
 ) -> Result<(), String> {
-    let (old_model, old_mode) = {
+    let (old_model, old_mode, old_idle_visibility) = {
         let c = shared.config.lock();
-        (c.model.clone(), c.overlay_mode.clone())
+        (
+            c.model.clone(),
+            c.overlay_mode.clone(),
+            c.overlay_idle_visibility.clone(),
+        )
     };
     config.save();
     hotkey::update_binding(config.binding());
@@ -668,21 +712,18 @@ fn cmd_set_config(
             }
         }
     }
-    // Overlay mode switch: mini is persistent, full shows only while dictating.
-    if config.overlay_mode != old_mode {
-        if config.overlay_mode == "mini" {
-            place_overlay(&app, true);
-            let (w, h) = mode_window_size(true);
-            rough_shape(&app, w, h, true);
-            if let Some(w) = overlay_window(&app) {
+    // Overlay mode/idle-visibility changes apply immediately.
+    if config.overlay_mode != old_mode || config.overlay_idle_visibility != old_idle_visibility {
+        let mini_now = config.overlay_mode == "mini";
+        place_overlay(&app, mini_now);
+        let (w, h) = mode_window_size(mini_now);
+        rough_shape(&app, w, h, mini_now);
+        if let Some(w) = overlay_window(&app) {
+            let idle = matches!(*shared.state.lock(), RecState::Idle);
+            if !idle || idle_overlay_visible(&config) {
                 let _ = w.show();
-            }
-        } else {
-            place_overlay(&app, false);
-            if matches!(*shared.state.lock(), RecState::Idle) {
-                if let Some(w) = overlay_window(&app) {
-                    let _ = w.hide();
-                }
+            } else {
+                let _ = w.hide();
             }
         }
     }
@@ -779,7 +820,12 @@ fn cmd_start_calibration(
     shared: tauri::State<'_, Arc<Shared>>,
 ) -> Result<(), String> {
     if let Some(tx) = shared.engine_cmd.lock().as_ref() {
-        let _ = tx.send(EngineCommand::StartCalibration);
+        shared.calibration_active.store(true, Ordering::SeqCst);
+        set_capture_active(&shared, true);
+        if tx.send(EngineCommand::StartCalibration).is_err() {
+            shared.calibration_active.store(false, Ordering::SeqCst);
+            set_capture_active(&shared, false);
+        }
     }
     Ok(())
 }

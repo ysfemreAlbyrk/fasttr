@@ -44,8 +44,10 @@ pub struct AppConfig {
     /// Overlay accent hue in degrees (0-360) — user theming.
     pub accent_hue: u16,
     /// Overlay presentation: "full" (capsule + live transcript) or
-    /// "mini" (persistent thin capsule, waveform only).
+    /// "mini" (thin capsule, waveform only).
     pub overlay_mode: String,
+    /// Idle visibility: "auto" (mini visible, full hidden), "always", "hidden".
+    pub overlay_idle_visibility: String,
     /// VoxLock voice isolation before recognition — keeps the user's voice,
     /// removes other voices/noise. Costs roughly one CPU core while active.
     /// "off" | "voxlock" | "isolator"
@@ -75,6 +77,7 @@ impl Default for AppConfig {
             launch_at_startup: false,
             accent_hue: 28, // warm amber
             overlay_mode: "full".to_string(),
+            overlay_idle_visibility: "auto".to_string(),
             isolation_engine: "off".to_string(),
             accent_neutral: String::new(),
             wave_theme: "bars".to_string(),
