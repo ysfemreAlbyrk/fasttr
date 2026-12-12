@@ -62,3 +62,15 @@ pub fn input_capture_permitted() -> bool {
 pub fn request_input_capture_permission() {
     imp::request_input_capture_permission()
 }
+
+/// Suppress the console window for a spawned helper process. Console tools
+/// (curl, cmd) launched from a GUI-subsystem app would otherwise flash a
+/// terminal on Windows; no-op on other platforms.
+pub fn quiet(cmd: &mut std::process::Command) -> &mut std::process::Command {
+    #[cfg(windows)]
+    {
+        use std::os::windows::process::CommandExt;
+        cmd.creation_flags(0x0800_0000); // CREATE_NO_WINDOW
+    }
+    cmd
+}

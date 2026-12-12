@@ -22,14 +22,13 @@
 #![allow(non_snake_case)]
 use std::ffi::c_void;
 use std::sync::Mutex;
-use windows::core::{Interface, GUID, HRESULT};
+use windows::core::{Interface, HRESULT};
 use windows::Win32::Foundation::HWND;
 use windows_core::BOOL;
 use windows::Win32::Graphics::Dwm::{DwmSetWindowAttribute, DWMWA_USE_HOSTBACKDROPBRUSH};
 use windows::Win32::System::LibraryLoader::{GetModuleHandleW, GetProcAddress};
 use windows::Win32::System::WinRT::{
-    CreateDispatcherQueueController, RoInitialize, DispatcherQueueOptions,
-    DISPATCHERQUEUE_THREAD_APARTMENTTYPE, DISPATCHERQUEUE_THREAD_TYPE, DQTAT_COM_ASTA,
+    CreateDispatcherQueueController, RoInitialize, DispatcherQueueOptions, DQTAT_COM_ASTA,
     DQTAT_COM_NONE, DQTYPE_THREAD_CURRENT, RO_INIT_MULTITHREADED,
 };
 use windows::UI::Composition::{

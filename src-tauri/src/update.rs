@@ -46,9 +46,11 @@ fn semver(v: &str) -> Option<(u64, u64, u64)> {
 }
 pub fn check() -> UpdateInfo {
     let api = format!("https://api.github.com/repos/{REPO}/releases/latest");
-    let out = Command::new(crate::platform::curl_cmd())
-        .args(["-s", "-H", "Accept: application/vnd.github+json", &api])
-        .output();
+    let out = crate::platform::quiet(
+        Command::new(crate::platform::curl_cmd())
+            .args(["-s", "-H", "Accept: application/vnd.github+json", &api]),
+    )
+    .output();
     let Ok(out) = out else {
         return empty_info(Some("ağ hatası".to_string()));
     };
@@ -164,11 +166,13 @@ pub fn apply(app: tauri::AppHandle, url: String, name: String) -> Result<(), Str
             &app,
             serde_json::json!({"done": false, "downloaded": 0, "total": 0}),
         );
-        let child = Command::new(crate::platform::curl_cmd())
-            .args(["-sL", "--fail", "-o"])
-            .arg(&dest)
-            .arg(&url)
-            .spawn();
+        let child = crate::platform::quiet(
+            Command::new(crate::platform::curl_cmd())
+                .args(["-sL", "--fail", "-o"])
+                .arg(&dest)
+                .arg(&url),
+        )
+        .spawn();
         let mut child = match child {
             Ok(c) => c,
             Err(e) => return fail(format!("indirme başlatılamadı: {e}")),
@@ -197,10 +201,10 @@ pub fn apply(app: tauri::AppHandle, url: String, name: String) -> Result<(), Str
         // Open the downloaded package with the OS handler; the app exits a
         // moment later. On macOS this mounts the DMG for the drag-install.
         #[cfg(windows)]
-        let _ = Command::new("cmd")
-            .args(["/c", "start", ""])
-            .arg(&dest)
-            .spawn();
+        let _ = crate::platform::quiet(
+            Command::new("cmd").args(["/c", "start", ""]).arg(&dest),
+        )
+        .spawn();
         #[cfg(target_os = "macos")]
         let _ = Command::new("open").arg(&dest).spawn();
         #[cfg(not(any(windows, target_os = "macos")))]

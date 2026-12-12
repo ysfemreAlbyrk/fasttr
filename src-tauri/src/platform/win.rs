@@ -113,9 +113,10 @@ pub fn open_url(url: &str) {
     if !url.starts_with("https://") {
         return;
     }
-    let _ = std::process::Command::new("cmd")
-        .args(["/c", "start", "", url])
-        .spawn();
+    let _ = crate::platform::quiet(
+        std::process::Command::new("cmd").args(["/c", "start", "", url]),
+    )
+    .spawn();
 }
 
 pub fn cursor_work_area() -> Option<(i32, i32, i32, i32)> {

@@ -62,6 +62,19 @@ cd src-tauri
 cargo run
 ```
 
+Debug build'lerde (`cargo run`, `target/debug/fasttr.exe`) exe konsol
+subsystem ile derlenir — yanında bir terminal penceresi açılır ve loglar
+oraya düşer; bu bilinçlidir. Release pakette terminal açılmaz:
+
+```bash
+cargo tauri build
+```
+
+Windows'ta uygulamanın başlattığı yardımcı süreçler (model indirme ve
+güncelleme için `curl.exe`, link/kurulum açmak için `cmd`)
+`CREATE_NO_WINDOW` ile spawn edilir — arka planda konsol penceresi açılıp
+kapanmaz.
+
 Windows ve macOS arm64 `sherpa-onnx` kütüphaneleri `deps/` altında repoya
 dahildir; build script target'a göre doğrusunu kopyalar ve macOS bundle'a da
 gömülür. macOS'ta ilk açılışta **Erişilebilirlik** izni ister — global

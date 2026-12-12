@@ -276,9 +276,10 @@ fn hf_url(repo: &str, file: &str) -> String {
 }
 /// Content-Length of a resolve URL after redirects; 0 when unknown.
 fn head_size(url: &str) -> u64 {
-    let out = std::process::Command::new(crate::platform::curl_cmd())
-        .args(["-sIL", url])
-        .output();
+    let out = crate::platform::quiet(
+        std::process::Command::new(crate::platform::curl_cmd()).args(["-sIL", url]),
+    )
+    .output();
     let Ok(out) = out else { return 0 };
     let text = String::from_utf8_lossy(&out.stdout);
     text.lines()
@@ -349,11 +350,13 @@ fn run_download(app: &tauri::AppHandle, entry: &'static CatalogEntry) {
         let dest = dir.join(local);
         let part = dir.join(format!("{local}.part"));
         let url = hf_url(entry.repo, remote);
-        let child = std::process::Command::new(crate::platform::curl_cmd())
-            .args(["-sL", "--fail", "-o"])
-            .arg(&part)
-            .arg(&url)
-            .spawn();
+        let child = crate::platform::quiet(
+            std::process::Command::new(crate::platform::curl_cmd())
+                .args(["-sL", "--fail", "-o"])
+                .arg(&part)
+                .arg(&url),
+        )
+        .spawn();
         let mut child = match child {
             Ok(c) => c,
             Err(e) => return fail(format!("curl başlatılamadı: {e}")),
