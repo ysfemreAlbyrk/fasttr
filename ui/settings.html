@@ -95,7 +95,7 @@
       <div class="cat on" id="cat-genel">
         <section>
           <h2>Kısayol tuşu</h2>
-          <p class="desc">Basılı tut konuş, bırak yazsın. Hızlı dokunursan sabitlenir — durdurmak için tekrar bas. Esc iptal eder.</p>
+          <p class="desc">İki tetik biçimi birlikte ya da ayrı çalışır. Esc kaydı iptal eder.</p>
           <div class="row">
             <div class="chips" id="mod-chips">
               <button class="chip" data-mod="17">Ctrl</button>
@@ -105,6 +105,39 @@
             <span class="plus">+</span>
             <select id="primary-key"></select>
           </div>
+          <div class="divline"></div>
+          <label class="toggle-row">
+            <span class="tr-text">
+              <span class="tr-label">Bas-konuş</span>
+              <span class="tr-sub">tuşu basılı tuttuğun sürece dinler — bırakınca metni yazar</span>
+            </span>
+            <span class="toggle" id="tgl-hold"><span class="knob"></span></span>
+          </label>
+          <label class="toggle-row">
+            <span class="tr-text">
+              <span class="tr-label">Bas-çek</span>
+              <span class="tr-sub">kısa bir dokunuş kaydı kilitler — durdurmak için tekrar bas</span>
+            </span>
+            <span class="toggle" id="tgl-tap"><span class="knob"></span></span>
+          </label>
+        </section>
+
+        <section>
+          <h2>Sesli komutlar</h2>
+          <label class="toggle-row">
+            <span class="tr-text">
+              <span class="tr-label">Sesli komutlar</span>
+              <span class="tr-sub">bas-konuş sırasında tüm söylem bir komutsa metin yerine çalışır — bas-çek oturumunda her zaman metin yazılır</span>
+            </span>
+            <span class="toggle" id="tgl-voicecmd"><span class="knob"></span></span>
+          </label>
+          <div class="vcmd-list">
+            <div class="vcmd-row">
+              <span class="vcmd-say">“geri al”</span>
+              <span class="vcmd-does">son işlemi geri alır · <kbd>Ctrl+Z</kbd></span>
+            </div>
+          </div>
+          <p class="desc dim">söylem başka bir sözle birleşirse komut değil metin sayılır — tek başına söyle</p>
         </section>
 
         <section>
@@ -244,15 +277,6 @@
           </div>
         </section>
 
-        <section class="bare">
-          <label class="toggle-row">
-            <span class="tr-text">
-              <span class="tr-label">Sesli komutlar</span>
-              <span class="tr-sub">basılı tutma modunda 'geri al' gibi sözler metne yazılmaz — komut çalıştırır</span>
-            </span>
-            <span class="toggle" id="tgl-voicecmd"><span class="knob"></span></span>
-          </label>
-        </section>
       </div>
 
       <!-- ================================================================= Ses -->

@@ -241,7 +241,7 @@ fn feed(st: &mut TapState, vk: u16, down: bool, flags: core_graphics::event::CGE
             .all(|m| modifier_down(*m, flags) || st.held.contains(m));
         if !st.active && mods_ok {
             st.active = true;
-            let _ = st.tx.send(HotkeyEvent::Pressed);
+            let _ = st.tx.send(HotkeyEvent::Pressed(std::time::Instant::now()));
         }
         true // trigger is ours — never reach the target app
     } else if !down && vk == binding.primary {
@@ -383,4 +383,12 @@ pub fn current_binding() -> HotkeyBinding {
         .get()
         .map(|l| l.lock().unwrap().binding.clone())
         .unwrap_or_default()
+}
+/// Physical state of the bound primary key — the event tap is reliable, so
+/// the tracked flag is the truth here (API parity with the Windows poll).
+pub fn primary_down() -> bool {
+    STATE
+        .get()
+        .map(|l| l.lock().unwrap().primary_down)
+        .unwrap_or(false)
 }

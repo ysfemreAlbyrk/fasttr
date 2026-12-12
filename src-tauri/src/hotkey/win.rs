@@ -108,7 +108,7 @@ unsafe extern "system" fn hook_proc(code: i32, wparam: WPARAM, lparam: LPARAM) -
                     .all(|m| modifier_down(*m));
                 if !st.active && mods_ok {
                     st.active = true;
-                    let _ = st.tx.send(HotkeyEvent::Pressed);
+                    let _ = st.tx.send(HotkeyEvent::Pressed(std::time::Instant::now()));
                 }
                 swallow = true;
             }
@@ -182,6 +182,13 @@ pub fn current_binding() -> HotkeyBinding {
         .get()
         .map(|l| l.lock().unwrap().binding.clone())
         .unwrap_or_default()
+}
+/// Physical state of the bound primary key — the dispatcher polls this as
+/// a fallback for key-ups the OS never delivered to the hook.
+pub fn primary_down() -> bool {
+    let Some(lock) = STATE.get() else { return false };
+    let vk = lock.lock().unwrap().binding.primary;
+    unsafe { (GetAsyncKeyState(vk as i32) as u16) & 0x8000 != 0 }
 }
 /// Placeholder to keep VIRTUAL_KEY import visible for future key capture UI.
 #[allow(dead_code)]

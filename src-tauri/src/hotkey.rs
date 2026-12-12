@@ -25,7 +25,9 @@ use stub as imp;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum HotkeyEvent {
-    Pressed,
+    /// Physical press instant, captured at the hook — the dispatcher
+    /// classifies tap-vs-hold from this, so overlay work can't skew it.
+    Pressed(std::time::Instant),
     Released,
     /// Escape while a session is active — cancel the dictation.
     CancelPressed,
@@ -75,6 +77,12 @@ pub fn update_binding(binding: HotkeyBinding) {
 
 pub fn current_binding() -> HotkeyBinding {
     imp::current_binding()
+}
+
+/// Physical state of the bound primary key — the dispatcher polls this as
+/// a fallback for key-ups the OS never delivered to the hook.
+pub fn primary_down() -> bool {
+    imp::primary_down()
 }
 
 /// Human label for a platform key code (empty string when unknown).

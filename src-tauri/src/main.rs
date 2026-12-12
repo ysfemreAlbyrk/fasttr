@@ -32,7 +32,9 @@ enum RecState {
     /// Recording. `toggled` — user tapped quickly; stop on next press.
     Recording { started: Instant, toggled: bool },
     /// Key released; engine is flushing the tail and decoding the rest.
-    Finalizing,
+    /// `since` feeds the watchdog — a Final that never arrives must not
+    /// wedge every later dictation.
+    Finalizing { since: Instant },
 }
 struct Shared {
     state: ParkingMutex<RecState>,
@@ -272,56 +274,102 @@ fn spawn_hotkey_dispatcher(
     hk_rx: mpsc::Receiver<HotkeyEvent>,
 ) {
     thread::spawn(move || {
-        for ev in hk_rx {
-            let mut st = shared.state.lock();
-            match (ev, *st) {
-                (HotkeyEvent::Pressed, RecState::Idle) => {
-                    *st = RecState::Recording {
-                        started: Instant::now(),
-                        toggled: false,
-                    };
-                    drop(st);
-                    begin_recording(&app, &shared);
-                }
-                (HotkeyEvent::Released, RecState::Recording { started, toggled }) => {
-                    if !toggled {
-                        if started.elapsed().as_millis() < HOLD_THRESHOLD_MS {
-                            // Quick tap → toggle mode; stop on next press.
-                            *st = RecState::Recording {
-                                started,
-                                toggled: true,
-                            };
-                            drop(st);
-                            emit_overlay(&app, "fasttr://hint", "durdurmak için tekrar bas".to_string());
-                        } else {
-                            *st = RecState::Finalizing;
-                            shared.session_toggled.store(false, Ordering::SeqCst);
-                            drop(st);
-                            finish_recording(&app, &shared);
-                        }
-                    }
-                }
-                (HotkeyEvent::Pressed, RecState::Recording { toggled: true, .. }) => {
-                    *st = RecState::Finalizing;
-                    shared.session_toggled.store(true, Ordering::SeqCst);
-                    drop(st);
-                    finish_recording(&app, &shared);
-                }
-                (HotkeyEvent::CancelPressed, RecState::Recording { .. })
-                | (HotkeyEvent::CancelPressed, RecState::Finalizing) => {
-                    *st = RecState::Idle;
-                    drop(st);
-                    hotkey::SESSION_ACTIVE.store(false, Ordering::SeqCst);
-                    if let Some(tx) = shared.engine_cmd.lock().as_ref() {
-                        let _ = tx.send(EngineCommand::CancelSession);
-                    }
-                    emit_overlay(&app, "fasttr://state", "hidden".to_string());
-                    hide_overlay(&app, &shared);
-                }
-                _ => {}
+        loop {
+            // Poll cadence: while holding we re-check the physical key state
+            // (a key-up the OS never delivered must not record forever), and
+            // while finalizing we watch for a Final that never arrives.
+            let timeout = match *shared.state.lock() {
+                RecState::Recording { toggled: false, .. } => Duration::from_millis(60),
+                RecState::Finalizing { .. } => Duration::from_millis(300),
+                _ => Duration::from_secs(30),
+            };
+            match hk_rx.recv_timeout(timeout) {
+                Ok(ev) => handle_hotkey(&app, &shared, ev),
+                Err(mpsc::RecvTimeoutError::Timeout) => tick_hotkey(&app, &shared),
+                Err(mpsc::RecvTimeoutError::Disconnected) => break,
             }
         }
     });
+}
+/// Periodic liveness check — runs on the dispatcher's wake-ups.
+fn tick_hotkey(app: &AppHandle, shared: &Arc<Shared>) {
+    match *shared.state.lock() {
+        RecState::Recording {
+            toggled: false, ..
+        } => {
+            if !hotkey::primary_down() {
+                // Key released but its key-up never reached the hook.
+                handle_hotkey(app, shared, HotkeyEvent::Released);
+            }
+        }
+        RecState::Finalizing { since } if since.elapsed() > Duration::from_secs(8) => {
+            // Engine never delivered Final — recover instead of wedging.
+            eprintln!("[fasttr] final alınamadı — oturum sıfırlandı");
+            *shared.state.lock() = RecState::Idle;
+            hotkey::SESSION_ACTIVE.store(false, Ordering::SeqCst);
+            stop_capture_if_idle(shared);
+            emit_overlay(app, "fasttr://state", "hidden".to_string());
+            hide_overlay(app, shared);
+        }
+        _ => {}
+    }
+}
+fn handle_hotkey(app: &AppHandle, shared: &Arc<Shared>, ev: HotkeyEvent) {
+    let mut st = shared.state.lock();
+    match (ev, *st) {
+        (HotkeyEvent::Pressed(at), RecState::Idle) => {
+            // Bas-çek only: with hold-to-talk off every press toggles.
+            let toggled = !shared.config.lock().hold_to_talk;
+            *st = RecState::Recording {
+                started: at,
+                toggled,
+            };
+            drop(st);
+            begin_recording(app, shared);
+        }
+        (HotkeyEvent::Released, RecState::Recording { started, toggled }) => {
+            if !toggled {
+                if started.elapsed().as_millis() < HOLD_THRESHOLD_MS
+                    && shared.config.lock().tap_to_toggle
+                {
+                    // Quick tap → toggle mode; stop on next press.
+                    *st = RecState::Recording {
+                        started,
+                        toggled: true,
+                    };
+                    drop(st);
+                    emit_overlay(app, "fasttr://hint", "durdurmak için tekrar bas".to_string());
+                } else {
+                    *st = RecState::Finalizing {
+                        since: Instant::now(),
+                    };
+                    shared.session_toggled.store(false, Ordering::SeqCst);
+                    drop(st);
+                    finish_recording(app, shared);
+                }
+            }
+        }
+        (HotkeyEvent::Pressed(_), RecState::Recording { toggled: true, .. }) => {
+            *st = RecState::Finalizing {
+                since: Instant::now(),
+            };
+            shared.session_toggled.store(true, Ordering::SeqCst);
+            drop(st);
+            finish_recording(app, shared);
+        }
+        (HotkeyEvent::CancelPressed, RecState::Recording { .. })
+        | (HotkeyEvent::CancelPressed, RecState::Finalizing { .. }) => {
+            *st = RecState::Idle;
+            drop(st);
+            hotkey::SESSION_ACTIVE.store(false, Ordering::SeqCst);
+            if let Some(tx) = shared.engine_cmd.lock().as_ref() {
+                let _ = tx.send(EngineCommand::CancelSession);
+            }
+            emit_overlay(app, "fasttr://state", "hidden".to_string());
+            hide_overlay(app, shared);
+        }
+        _ => {}
+    }
 }
 /// One-shot background update check — fires once, ~15s after launch.
 /// The settings window renders the result via fasttr://update when open.
@@ -354,11 +402,23 @@ fn begin_recording(app: &AppHandle, shared: &Arc<Shared>) {
     eprintln!("[fasttr] kayıt başladı — önplan: {}", if fg.is_empty() { "?" } else { &fg });
     *shared.session_app.lock() = fg.clone();
     shared.session_toggled.store(false, Ordering::SeqCst);
-    if let Some(tx) = shared.engine_cmd.lock().as_ref() {
-        set_capture_active(shared, true);
-        if tx.send(EngineCommand::StartSession { app: fg }).is_err() {
-            set_capture_active(shared, false);
-        }
+    let sent = shared
+        .engine_cmd
+        .lock()
+        .as_ref()
+        .map(|tx| {
+            set_capture_active(shared, true);
+            tx.send(EngineCommand::StartSession { app: fg }).is_ok()
+        })
+        .unwrap_or(false);
+    if !sent {
+        // No engine to drive — settle back instead of a zombie session.
+        set_capture_active(shared, false);
+        *shared.state.lock() = RecState::Idle;
+        hotkey::SESSION_ACTIVE.store(false, Ordering::SeqCst);
+        emit_overlay(app, "fasttr://error", "tanıma motoru hazır değil".to_string());
+        emit_overlay(app, "fasttr://state", "hidden".to_string());
+        hide_overlay(app, shared);
     }
 }
 fn finish_recording(app: &AppHandle, shared: &Arc<Shared>) {
@@ -366,8 +426,16 @@ fn finish_recording(app: &AppHandle, shared: &Arc<Shared>) {
         sounds::play_stop();
     }
     emit_overlay(app, "fasttr://state", "finalizing".to_string());
-    if let Some(tx) = shared.engine_cmd.lock().as_ref() {
-        let _ = tx.send(EngineCommand::StopSession);
+    let sent = shared
+        .engine_cmd
+        .lock()
+        .as_ref()
+        .map(|tx| tx.send(EngineCommand::StopSession).is_ok())
+        .unwrap_or(false);
+    if !sent {
+        // Engine is gone (or never started) — settle instead of wedging
+        // the state machine in Finalizing forever.
+        handle_final(app, shared, String::new());
     }
 }
 fn handle_final(app: &AppHandle, shared: &Arc<Shared>, text: String) {
@@ -855,7 +923,7 @@ fn cmd_enrollment_status() -> bool {
 fn cmd_test_session(shared: tauri::State<'_, Arc<Shared>>, start: bool) {
     if let Some(tx) = shared.hk_tx.lock().as_ref() {
         let _ = tx.send(if start {
-            HotkeyEvent::Pressed
+            HotkeyEvent::Pressed(Instant::now())
         } else {
             HotkeyEvent::Released
         });

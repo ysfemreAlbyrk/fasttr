@@ -20,6 +20,8 @@
     wave_theme: 'bars',
     overlay_position: 'bottom-center',
     voice_commands: true,
+    hold_to_talk: true,
+    tap_to_toggle: true,
     dictionary: [],
     app_profiles: [],
   };
@@ -92,6 +94,8 @@
     set('tgl-restore', config.restore_clipboard);
     set('tgl-startup', config.launch_at_startup);
     set('tgl-voicecmd', config.voice_commands);
+    set('tgl-hold', config.hold_to_talk);
+    set('tgl-tap', config.tap_to_toggle);
   }
 
   async function renderMics() {
@@ -1415,6 +1419,8 @@
     toggle('tgl-restore', 'restore_clipboard');
     toggle('tgl-startup', 'launch_at_startup');
     toggle('tgl-voicecmd', 'voice_commands');
+    toggle('tgl-hold', 'hold_to_talk');
+    toggle('tgl-tap', 'tap_to_toggle');
 
     const hue = el('hue');
     if (hue) hue.addEventListener('input', (e) => {

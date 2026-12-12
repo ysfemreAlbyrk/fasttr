@@ -60,6 +60,10 @@ pub struct AppConfig {
     pub overlay_position: String,
     /// Hold-mode full-utterance voice commands ("geri al" etc).
     pub voice_commands: bool,
+    /// Basılı tutup konuşma (hold-to-talk) — bırakınca metin yazılır.
+    pub hold_to_talk: bool,
+    /// Kısa dokunuşla kaydı kilitleme — durdurmak için tekrar basılır.
+    pub tap_to_toggle: bool,
     /// Personal dictionary entries.
     pub dictionary: Vec<DictEntry>,
     /// Per-app override profiles.
@@ -83,6 +87,8 @@ impl Default for AppConfig {
             wave_theme: "bars".to_string(),
             overlay_position: "bottom-center".to_string(),
             voice_commands: true,
+            hold_to_talk: true,
+            tap_to_toggle: true,
             dictionary: Vec::new(),
             app_profiles: Vec::new(),
         }

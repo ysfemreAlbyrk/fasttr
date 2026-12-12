@@ -25,3 +25,5 @@ pub fn update_binding(_binding: HotkeyBinding) {}
 pub fn current_binding() -> HotkeyBinding {
     default_binding()
 }
+
+pub fn primary_down() -> bool { false }

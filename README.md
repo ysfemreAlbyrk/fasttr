@@ -16,7 +16,7 @@
 
 ## Neler var
 
-- **Bas-konuş ya da dokun-konuş** — yapılandırılabilir global kısayol; kısa dokunuş toggle moduna geçer
+- **Bas-konuş ya da dokun-konuş** — yapılandırılabilir global kısayol; kısa dokunuş toggle moduna geçer; iki tetik biçimi ayrı ayrı açılıp kapatılabilir
 - **Tamamen çevrimdışı** — streaming sherpa-onnx zipformer transducer; hiçbir ses verisi cihazdan çıkmaz
 - **Canlı overlay kapsülü** — konuşurken dalga formu, kısmi transkript ve durum; 9 noktaya konumlandırılabilir, imlecin bulunduğu monitörü takip eder
 - **İki dalga teması** — klasik `bars` ve fizik tabanlı `string` (gerilmiş tel gibi titrer, harmonik sönümlenir)
@@ -28,7 +28,7 @@
 - **Kişisel sözlük** — iki tür kural:
   - *kelime*: decoder seviyesinde hotword biasing — modelin bilmediği isimleri/terimleri duymaya yatkınlaştırır
   - *değiştirme*: tutarlı telaffuz farklarını düzeltir (`merchleyelim → merge'leyelim`), uygulamaya özel kural desteğiyle
-- **Sesli komutlar** — hold modunda tek söylemle `geri al` → Ctrl+Z
+- **Sesli komutlar** — hold modunda tek söylemle `geri al` → Ctrl+Z; ayarlardan kapatılabilir, komut listesi ayarlarda görünür
 - **Transkript geçmişi** — aranabilir günlük, tıkla-kopyala
 - **Uygulama profilleri** — odaktaki uygulamaya göre model + izolasyon motoru değişimi (arka planda önyükleme)
 - **Ses izolasyonu** — kayıt öncesi hedef-konuşmacı ayıklama; iki motor: **Voice Isolator** (hafif, önerilen) ve **VoxLock**
@@ -67,7 +67,8 @@ subsystem ile derlenir — yanında bir terminal penceresi açılır ve loglar
 oraya düşer; bu bilinçlidir. Release pakette terminal açılmaz:
 
 ```bash
-cargo tauri build
+cargo build --release          # yalnızca exe → target/release/fasttr.exe
+npx @tauri-apps/cli@2 build    # exe + msi/nsis kurulum paketleri → target/release/bundle/
 ```
 
 Windows'ta uygulamanın başlattığı yardımcı süreçler (model indirme ve
