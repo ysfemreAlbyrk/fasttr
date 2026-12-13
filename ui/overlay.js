@@ -70,9 +70,11 @@
   }
 
   let accent = computeAccent(hue, accentNeutral);
+  let glowOn = true;          // config.capsule_glow — kills the bloom layer
 
   function applyAccent() {
     accent = computeAccent(hue, accentNeutral);
+    if (!glowOn) accent.glowScale = 0;
     document.documentElement.style.setProperty('--hue', hue);
     document.documentElement.style.setProperty('--accent', accent.c0);
   }
@@ -125,9 +127,8 @@
     let gradAccent = null;
 
     function resize(w, h, m) {
-      // mini mode: few, well-spaced bars — "az var"
-      const spacing = m === 'mini' ? 10 : 7;
-      const n = Math.max(m === 'mini' ? 7 : 18, Math.floor(w / spacing));
+      const spacing = 7;
+      const n = m === 'mini' ? 10 : Math.max(18, Math.floor(w / spacing));
       if (bars.length !== n) {
         bars = Array.from({ length: n }, (_, i) => ({
           v: 0.02,
@@ -154,8 +155,16 @@
 
       const n = bars.length;
       if (n === 0) return;
-      const bw = 3;
-      const gap = Math.max(2, (w - n * bw) / (n - 1));
+      // Fit all n bars inside w: shrink bar width first, then spread the
+      // remaining space as gaps — a fixed bw overflows narrow capsules and
+      // bars get clipped off the right edge.
+      const gapMin = 2;
+      let bw = m === 'mini' ? 3.5 : 3;
+      if (n * bw + (n - 1) * gapMin > w) {
+        bw = Math.max(1.6, (w - (n - 1) * gapMin) / n);
+      }
+      const gap = n > 1 ? Math.max(gapMin, (w - n * bw) / (n - 1)) : 0;
+      const x0 = Math.max(0, (w - (n * bw + (n - 1) * gap)) / 2);
       const mid = h / 2;
 
       scanPhase += st === 'finalizing' ? 0.14 : 0;
@@ -196,7 +205,7 @@
         bar.v += bar.vel;
 
         const bh = Math.max(2.2, bar.v * (h - 4));
-        const x = i * (bw + gap);
+        const x = x0 + i * (bw + gap);
         const y = mid - bh / 2;
         cx.beginPath();
         cx.roundRect(x, y, bw, bh, bw / 2);
@@ -209,31 +218,20 @@
   }
 
   // ------------------------------------------------------------ string theme
-  // "tel" — a tensioned string pinned at both ends. Displacement is a
-  // superposition of the first four fixed-end modes sin(nπx/L), driven by
-  // the voice envelope. Slight inharmonicity detunes the overtones so the
-  // shape never exactly repeats — like a real stiff string. A short
-  // phosphor-style trail renders the vibration envelope the way the eye
-  // perceives a real fast-moving string.
+  // "tel" — a mirrored amplitude envelope, the classic "ses dalgası":
+  // a(x) ≥ 0 drawn as a filled lens about the centerline. Ends stay pinned,
+  // the middle blooms with the voice. The interior modulation mixes a few
+  // incommensurate spatial sinusoids — organic wiggle, no traveling bounce.
+  // A short phosphor-style trail keeps the motion readable.
 
   function createStringRenderer() {
     const TAU = Math.PI * 2;
-    const MODES = 4;
     const MAXN = 192;                 // max horizontal samples
-    const MODE_W = [0.62, 0.22, 0.11, 0.05];   // harmonic weights (sum 1)
-    const HARM_BOOST = [0, 0.4, 0.75, 1.0];    // extra partials when driven hard
-    const INHARM = 0.004;                      // inharmonicity coefficient
-    const PH = [0, 2.1, 4.4, 1.2];             // mode phases at t=0
-    const F1 = 1.9;                            // fundamental, Hz
-    const TRAIL_TAU = 0.075;                   // afterimage decay, seconds
+    const TRAIL_TAU = 0.075;          // afterimage decay, seconds
     const ERASE_BLACK = '#000';
-    const EMPTY_DASH = [];
 
-    const shapes = new Float32Array(MAXN * MODES); // shapes[k*MAXN + i]
     const xs = new Float32Array(MAXN);
-    const ys = new Float32Array(MAXN);
-    const coeff = new Float32Array(MODES);
-    const phases = new Float32Array(PH);
+    const ys = new Float32Array(MAXN);  // a(x) ≥ 0 — mirrored envelope half-height
     const scanDash = [0, 0];
 
     let count = 0;
@@ -250,9 +248,6 @@
       for (let i = 0; i < count; i++) {
         const u = i / (count - 1);
         xs[i] = 2 + u * span;
-        for (let k = 0; k < MODES; k++) {
-          shapes[k * MAXN + i] = Math.sin(Math.PI * (k + 1) * u);
-        }
       }
       maxAmp = Math.max(2, (h / 2 - 2) * 0.9);
       const dash = Math.max(14, w * 0.20);
@@ -261,12 +256,18 @@
       grad = null;
     }
 
-    function tracePath(cx) {
+    // Mirrored-envelope path: walk the top edge forward, the bottom edge
+    // back, close — the classic "ses dalgası" silhouette.
+    function traceLens(cx) {
       cx.beginPath();
-      cx.moveTo(xs[0], curMid + ys[0]);
+      cx.moveTo(xs[0], curMid - ys[0]);
       for (let i = 1; i < count; i++) {
+        cx.lineTo(xs[i], curMid - ys[i]);
+      }
+      for (let i = count - 1; i >= 0; i--) {
         cx.lineTo(xs[i], curMid + ys[i]);
       }
+      cx.closePath();
     }
 
     function frame(cx, t, dt, w, h, lvl, st, m, ac) {
@@ -295,26 +296,23 @@
 
       if (count === 0) return;
 
-      // ---- mode coefficients. Phase is integrated per frame (not f·t),
-      // so the amplitude-dependent tension shift never causes phase jumps.
-      const es = Math.pow(env, 0.75);            // low levels stay visible
+      // ---- drive shaping: gentle attack, low levels stay visible.
+      const es = Math.pow(env, 0.75);
       const energy = env * 1.6 > 1 ? 1 : env * 1.6;
-      const amp = maxAmp * es;
-      const f1 = F1 * (1 + 0.06 * env);         // harder drive, tighter string
-      for (let k = 0; k < MODES; k++) {
-        const n = k + 1;
-        phases[k] += TAU * f1 * n * (1 + INHARM * n * n) * dt;
-        if (phases[k] > TAU) phases[k] -= TAU;
-        coeff[k] = amp * MODE_W[k] * (1 + HARM_BOOST[k] * energy) * Math.sin(phases[k]);
-      }
 
-      // ---- displacement field: y(x) = Σ cₖ sin(nₖπx/L) — exactly zero at
-      // both endpoints by construction, maximal freedom in the middle.
-      const s1 = MAXN, s2 = MAXN * 2, s3 = MAXN * 3;
-      const c0v = coeff[0], c1v = coeff[1], c2v = coeff[2], c3v = coeff[3];
+      // ---- "ses dalgası": symmetric amplitude envelope mirrored about the
+      // centerline — a(x) ≥ 0, ends pinned, middle blooms. The interior
+      // modulation is a mix of a few incommensurate spatial sinusoids whose
+      // phases drift independently — organic wiggle, no traveling bounce.
+      const amp = maxAmp * es;
       for (let i = 0; i < count; i++) {
-        ys[i] = c0v * shapes[i] + c1v * shapes[s1 + i]
-              + c2v * shapes[s2 + i] + c3v * shapes[s3 + i];
+        const u = i / (count - 1);
+        const shape = Math.pow(Math.sin(Math.PI * u), 0.85);
+        const wig = 0.55
+          + 0.27 * Math.sin(TAU * (u * 2.0 - t * 1.7) + 1.3)
+          + 0.13 * Math.sin(TAU * (u * 3.7 + t * 2.3) + 4.1)
+          + 0.05 * Math.sin(TAU * (u * 6.3 - t * 3.1) + 2.2);
+        ys[i] = amp * shape * Math.max(0, wig);
       }
 
       curMid = h / 2;
@@ -330,16 +328,15 @@
         cx.strokeStyle = ac.glow;
         cx.globalAlpha = 0.14 * energy * gScale;
         cx.lineWidth = 5.5;
-        tracePath(cx);
+        traceLens(cx);
         cx.stroke();
         cx.globalAlpha = 0.26 * energy * gScale;
         cx.lineWidth = 2.6;
-        tracePath(cx);
+        traceLens(cx);
         cx.stroke();
       }
 
-      // ---- the string itself: hairline at rest, swelling slightly with
-      // drive. Neutral-black stays at full ink — dimming would erase it.
+      // ---- the waveform body: filled mirrored lens + a hairline rim.
       if (gradAccent !== ac || gradW !== w || !grad) {
         grad = cx.createLinearGradient(0, 0, w, 0);
         grad.addColorStop(0, ac.c0);
@@ -347,10 +344,14 @@
         gradW = w;
         gradAccent = ac;
       }
+      cx.fillStyle = grad;
+      cx.globalAlpha = ac.dim ? 0.35 + 0.55 * (env * 2.2 > 1 ? 1 : env * 2.2) : 0.9;
+      traceLens(cx);
+      cx.fill();
       cx.strokeStyle = grad;
-      cx.globalAlpha = ac.dim ? 0.42 + 0.58 * (env * 2.2 > 1 ? 1 : env * 2.2) : 1;
-      cx.lineWidth = 1.25 + 0.55 * es;
-      tracePath(cx);
+      cx.globalAlpha = ac.dim ? 0.5 + 0.5 * (env * 2.2 > 1 ? 1 : env * 2.2) : 1;
+      cx.lineWidth = 1.1;
+      traceLens(cx);
       cx.stroke();
 
       // ---- finalizing: a bright pulse travels along the string — the
@@ -363,14 +364,14 @@
         cx.globalCompositeOperation = 'lighter';
         cx.globalAlpha = 0.22;
         cx.lineWidth = 5.0;
-        tracePath(cx);
+        traceLens(cx);
         cx.stroke();
         cx.globalAlpha = 0.85;
         cx.lineWidth = 2.6;
-        tracePath(cx);
+        traceLens(cx);
         cx.stroke();
         cx.globalCompositeOperation = 'source-over';
-        cx.setLineDash(EMPTY_DASH);
+        cx.setLineDash([]);
         cx.lineDashOffset = 0;
       }
 
@@ -565,6 +566,15 @@
     }
     const nextMode = p.overlay_mode || p.mode;
     if (nextMode && nextMode !== mode) applyMode(nextMode);
+
+    if (p.capsule_bg != null) {
+      document.body.classList.toggle('solid', p.capsule_bg === 'solid');
+    }
+
+    if (p.capsule_glow != null && !!p.capsule_glow !== glowOn) {
+      glowOn = !!p.capsule_glow;
+      applyAccent();
+    }
   }
 
   async function boot() {
@@ -574,6 +584,8 @@
       accentNeutral = cfg.accent_neutral || '';
       waveTheme = cfg.wave_theme === 'string' ? 'string' : 'bars';
       idleVisibility = cfg.overlay_idle_visibility || 'auto';
+      document.body.classList.toggle('solid', cfg.capsule_bg === 'solid');
+      glowOn = cfg.capsule_glow !== false;
       applyAccent();
       applyTheme(waveTheme);
       refreshIdleVisible();
@@ -588,6 +600,10 @@
     await event.listen('fasttr://hint', (ev) => showHint(ev.payload));
     await event.listen('fasttr://config', (ev) => applyConfigLive(ev.payload));
     window.addEventListener('resize', resizeCanvas);
+    // The capsule's own CSS transitions resize the canvas element while its
+    // backing buffer stays stale — stretched pixels read as blurry/clipped
+    // bars. ResizeObserver refits the buffer at every step of the growth.
+    new ResizeObserver(resizeCanvas).observe(canvas);
 
     // initial measurement once fonts/layout settle
     setTimeout(measureAndReport, 250);

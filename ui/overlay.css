@@ -66,10 +66,10 @@ html, body {
 #capsule {
   position: relative;
   width: fit-content;
-  min-width: 320px;
-  max-width: 640px;
+  min-width: 236px;
+  max-width: 440px;
   border-radius: 22px;
-  padding: 13px 18px 12px;
+  padding: 12px 16px 11px;
   /* The blur itself comes from DWM acrylic on the window — this tint keeps
      it dark and readable while letting the glass breathe through. */
   background:
@@ -82,6 +82,12 @@ html, body {
   transform: translateY(14px) scale(0.94);
   transform-origin: bottom center;
   z-index: 1;
+}
+
+/* Düz zemin: blur kapalı, kapsül tamamen opak */
+body.solid #capsule {
+  background:
+    linear-gradient(168deg, hsl(260 10% 11% / 0.98), hsl(260 14% 7% / 0.99));
 }
 
 #capsule.visible {
@@ -128,7 +134,7 @@ html, body {
 #wave {
   flex: 1;
   height: 34px;
-  min-width: 160px;
+  min-width: 120px;
   display: block;
 }
 
@@ -206,7 +212,7 @@ html, body {
   font-weight: 450;
   color: var(--ink);
   letter-spacing: 0.005em;
-  max-width: 600px;
+  max-width: 404px;
   overflow-wrap: break-word;
   padding-top: 6px;
   padding-right: 4px;
@@ -269,10 +275,10 @@ body[data-mode="mini"] #glow { width: 200px; height: 70px; bottom: -18px; }
 
 body[data-mode="mini"] #capsule {
   min-width: 0;
-  width: 66px;
+  width: 58px;
   max-width: none;
   border-radius: 999px;
-  padding: 4px 10px;
+  padding: 2px 11px;
   background: linear-gradient(168deg, hsl(260 10% 11% / 0.97), hsl(260 14% 7% / 0.99));
   transition:
     width 0.34s var(--ease-spring),
@@ -289,14 +295,14 @@ body[data-mode="mini"] #capsule.visible { transform: none; }
 body[data-mode="mini"] #capsule[data-state="listening"],
 body[data-mode="mini"] #capsule[data-state="finalizing"],
 body[data-mode="mini"] #capsule[data-state="inserting"] {
-  width: 138px;
-  padding: 8px 14px;
+  width: 96px;
+  padding: 7px 14px;
   opacity: 1;
   background: linear-gradient(168deg, hsl(260 10% 11% / 0.5), hsl(260 14% 7% / 0.62));
 }
 
 body[data-mode="mini"] #row-wave {
-  height: 16px;
+  height: 12px;
   gap: 0;
   transition: height 0.34s var(--ease-spring);
 }
@@ -304,7 +310,7 @@ body[data-mode="mini"] #row-wave {
 body[data-mode="mini"] #capsule[data-state="listening"] #row-wave,
 body[data-mode="mini"] #capsule[data-state="finalizing"] #row-wave,
 body[data-mode="mini"] #capsule[data-state="inserting"] #row-wave {
-  height: 22px;
+  height: 30px;
 }
 
 body[data-mode="mini"] #wave {

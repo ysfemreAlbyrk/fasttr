@@ -96,6 +96,7 @@
     set('tgl-voicecmd', config.voice_commands);
     set('tgl-hold', config.hold_to_talk);
     set('tgl-tap', config.tap_to_toggle);
+    set('tgl-glow', config.capsule_glow !== false);
   }
 
   async function renderMics() {
@@ -162,6 +163,9 @@
     });
     document.querySelectorAll('#idle-seg .seg-btn').forEach((btn) => {
       btn.classList.toggle('on', btn.dataset.idle === (config.overlay_idle_visibility || 'auto'));
+    });
+    document.querySelectorAll('#bg-seg .seg-btn').forEach((btn) => {
+      btn.classList.toggle('on', btn.dataset.bg === (config.capsule_bg || 'glass'));
     });
   }
 
@@ -1365,6 +1369,14 @@
       });
     });
 
+    document.querySelectorAll('#bg-seg .seg-btn').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        config.capsule_bg = btn.dataset.bg;
+        renderMode();
+        save();
+      });
+    });
+
     document.querySelectorAll('#iso-seg .seg-btn').forEach((btn) => {
       btn.addEventListener('click', () => {
         config.isolation_engine = btn.dataset.iso;
@@ -1421,6 +1433,7 @@
     toggle('tgl-voicecmd', 'voice_commands');
     toggle('tgl-hold', 'hold_to_talk');
     toggle('tgl-tap', 'tap_to_toggle');
+    toggle('tgl-glow', 'capsule_glow');
 
     const hue = el('hue');
     if (hue) hue.addEventListener('input', (e) => {

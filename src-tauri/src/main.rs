@@ -293,7 +293,11 @@ fn spawn_hotkey_dispatcher(
 }
 /// Periodic liveness check — runs on the dispatcher's wake-ups.
 fn tick_hotkey(app: &AppHandle, shared: &Arc<Shared>) {
-    match *shared.state.lock() {
+    // Take a copy, THEN match — `match *mutex.lock()` holds the guard for
+    // the whole match body, and handle_hotkey below re-locks the
+    // same mutex deadlocks the dispatcher thread forever.
+    let state = *shared.state.lock();
+    match state {
         RecState::Recording {
             toggled: false, ..
         } => {
@@ -556,6 +560,12 @@ fn build_overlay_window(app: &AppHandle) {
         .build();
     if let Ok(win) = win {
         winfx::init_overlay(&win);
+        // Config gelmeden blur varsayılan açık — kayıtlı "Düz" tercihini uygula.
+        let glass = app
+            .try_state::<Arc<Shared>>()
+            .map(|s| s.config.lock().capsule_bg != "solid")
+            .unwrap_or(true);
+        winfx::set_glass(glass);
     }
 }
 fn overlay_window(app: &AppHandle) -> Option<tauri::WebviewWindow> {
@@ -564,6 +574,9 @@ fn overlay_window(app: &AppHandle) -> Option<tauri::WebviewWindow> {
 fn show_overlay(app: &AppHandle) {
     if let Some(w) = overlay_window(app) {
         let _ = w.show();
+        // show() can rewrite GWL_EXSTYLE — re-assert click-through now,
+        // the background loop keeps it asserted afterwards.
+        winfx::ensure_click_through(&w);
     }
 }
 fn idle_overlay_visible(config: &AppConfig) -> bool {
@@ -624,7 +637,7 @@ fn hide_overlay(app: &AppHandle, shared: &Arc<Shared>) {
 /// Never resizing the window is what keeps the composition blur in perfect
 /// sync — sprite updates are free, window resizes race them.
 fn mode_window_size(mini: bool) -> (f64, f64) {
-    if mini { (300.0, 110.0) } else { (720.0, 250.0) }
+    if mini { (300.0, 110.0) } else { (520.0, 240.0) }
 }
 fn place_overlay(app: &AppHandle, mini: bool) {
     let (w, h) = mode_window_size(mini);
@@ -816,6 +829,8 @@ fn cmd_set_config(
     let need_relayout = config.overlay_position != shared.config.lock().overlay_position;
     // Push the full config so overlay/any listener can restyle live.
     let _ = app.emit("fasttr://config", config.clone());
+    // "Düz" zeminde blur sprite'ı tamamen kapanır.
+    winfx::set_glass(config.capsule_bg != "solid");
     let mini_now = config.overlay_mode == "mini";
     *shared.config.lock() = config;
     if need_relayout {

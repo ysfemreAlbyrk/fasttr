@@ -58,6 +58,12 @@ pub struct AppConfig {
     pub wave_theme: String,
     /// Overlay anchor: "<top|center|bottom>-<left|center|right>".
     pub overlay_position: String,
+    /// Capsule backdrop: "glass" (shaped blur over desktop) | "solid" (opaque).
+    #[serde(default = "default_capsule_bg")]
+    pub capsule_bg: String,
+    /// Inner bars' glow layer on/off.
+    #[serde(default = "default_capsule_glow")]
+    pub capsule_glow: bool,
     /// Hold-mode full-utterance voice commands ("geri al" etc).
     pub voice_commands: bool,
     /// Basılı tutup konuşma (hold-to-talk) — bırakınca metin yazılır.
@@ -68,6 +74,12 @@ pub struct AppConfig {
     pub dictionary: Vec<DictEntry>,
     /// Per-app override profiles.
     pub app_profiles: Vec<AppProfile>,
+}
+fn default_capsule_bg() -> String {
+    "glass".to_string()
+}
+fn default_capsule_glow() -> bool {
+    true
 }
 impl Default for AppConfig {
     fn default() -> Self {
@@ -86,6 +98,8 @@ impl Default for AppConfig {
             accent_neutral: String::new(),
             wave_theme: "bars".to_string(),
             overlay_position: "bottom-center".to_string(),
+            capsule_bg: default_capsule_bg(),
+            capsule_glow: default_capsule_glow(),
             voice_commands: true,
             hold_to_talk: true,
             tap_to_toggle: true,

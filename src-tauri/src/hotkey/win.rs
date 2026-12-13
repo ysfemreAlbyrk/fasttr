@@ -183,12 +183,15 @@ pub fn current_binding() -> HotkeyBinding {
         .map(|l| l.lock().unwrap().binding.clone())
         .unwrap_or_default()
 }
-/// Physical state of the bound primary key — the dispatcher polls this as
-/// a fallback for key-ups the OS never delivered to the hook.
+/// Held state of the bound primary key — the dispatcher polls this as the
+/// release path for hold-to-talk. Uses the hook's own flag, NOT
+/// GetAsyncKeyState: a key swallowed by an LL hook never reaches the async
+/// key-state table, so polling the OS would always read "up" while held.
 pub fn primary_down() -> bool {
-    let Some(lock) = STATE.get() else { return false };
-    let vk = lock.lock().unwrap().binding.primary;
-    unsafe { (GetAsyncKeyState(vk as i32) as u16) & 0x8000 != 0 }
+    STATE
+        .get()
+        .map(|l| l.lock().unwrap().primary_down)
+        .unwrap_or(false)
 }
 /// Placeholder to keep VIRTUAL_KEY import visible for future key capture UI.
 #[allow(dead_code)]

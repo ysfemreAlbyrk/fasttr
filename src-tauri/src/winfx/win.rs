@@ -107,12 +107,67 @@ struct Backdrop {
     _root: ContainerVisual,
     sprite: SpriteVisual,
     geometry: CompositionRoundedRectangleGeometry,
+    /// "glass" backdrop on/off (config: capsule_bg) — when false the blur
+    /// sprite never shows regardless of capsule visibility.
+    glass: bool,
+    /// Capsule currently painted (set_visible).
+    shown: bool,
 }
 // SAFETY: see above — composition objects are thread-agile once created;
 // updates are single idempotent property sets.
 unsafe impl Send for Backdrop {}
 unsafe impl Sync for Backdrop {}
 static BACKDROP: Mutex<Option<Backdrop>> = Mutex::new(None);
+/// Overlay hwnd for the input region — set once in init_overlay.
+static OVERLAY_HWND: std::sync::atomic::AtomicIsize =
+    std::sync::atomic::AtomicIsize::new(0);
+/// OR the click-through / never-activate exstyle bits onto the overlay
+/// window and its whole WebView2 child tree (children hit-test before the
+/// parent, so every one of them needs WS_EX_TRANSPARENT for clicks to fall
+/// through to the app underneath).
+///
+/// This must be re-applied: WebView2 spawns children asynchronously and
+/// something in the show path periodically rewrites GWL_EXSTYLE on the
+/// parent (observed: the transparent bit gone, APPWINDOW restored), which
+/// silently turns the generous fixed window into a click-eating rectangle.
+fn apply_click_through(hwnd: HWND) {
+    use windows::Win32::Foundation::LPARAM;
+    use windows::Win32::UI::WindowsAndMessaging::{
+        EnumChildWindows, GetWindowLongPtrW, SetWindowLongPtrW, GWL_EXSTYLE,
+        WS_EX_NOACTIVATE, WS_EX_TOOLWINDOW, WS_EX_TRANSPARENT,
+    };
+    unsafe extern "system" fn walk(child: HWND, _: LPARAM) -> BOOL {
+        unsafe {
+            use windows::Win32::UI::WindowsAndMessaging::{
+                EnumChildWindows, GetWindowLongPtrW, SetWindowLongPtrW, GWL_EXSTYLE,
+                WS_EX_TRANSPARENT,
+            };
+            let cur = GetWindowLongPtrW(child, GWL_EXSTYLE);
+            if cur & WS_EX_TRANSPARENT.0 as isize == 0 {
+                SetWindowLongPtrW(child, GWL_EXSTYLE, cur | WS_EX_TRANSPARENT.0 as isize);
+            }
+            let _ = EnumChildWindows(Some(child), Some(walk), LPARAM(0));
+        }
+        BOOL(1)
+    }
+    unsafe {
+        let current = GetWindowLongPtrW(hwnd, GWL_EXSTYLE);
+        let want = current
+            | WS_EX_NOACTIVATE.0 as isize
+            | WS_EX_TOOLWINDOW.0 as isize
+            | WS_EX_TRANSPARENT.0 as isize;
+        if want != current {
+            SetWindowLongPtrW(hwnd, GWL_EXSTYLE, want);
+        }
+        let _ = EnumChildWindows(Some(hwnd), Some(walk), LPARAM(0));
+    }
+}
+/// Re-assert the click-through exstyle — call after showing the overlay.
+pub fn ensure_click_through(w: &tauri::WebviewWindow) {
+    if let Ok(raw) = w.hwnd() {
+        apply_click_through(HWND(raw.0 as *mut std::ffi::c_void));
+    }
+}
 /// One-time overlay setup. Must be called on the thread that owns the
 /// window's message loop (Tauri's main thread) — the DispatcherQueue binds
 /// to it. Applies the non-activating/click-through exstyle first, then the
@@ -120,55 +175,17 @@ static BACKDROP: Mutex<Option<Backdrop>> = Mutex::new(None);
 pub fn init_overlay(w: &tauri::WebviewWindow) {
     let Ok(raw) = w.hwnd() else { return };
     let hwnd = HWND(raw.0 as *mut std::ffi::c_void);
-    use windows::Win32::UI::WindowsAndMessaging::{
-        GetWindowLongPtrW, SetWindowLongPtrW, GWL_EXSTYLE, WS_EX_NOACTIVATE,
-        WS_EX_TOOLWINDOW, WS_EX_TRANSPARENT,
-    };
-    unsafe {
-        // Never steal keyboard focus — the target app keeps it, so the
-        // paste lands exactly where the user was typing.
-        let current = GetWindowLongPtrW(hwnd, GWL_EXSTYLE);
-        let ex = current
-            | WS_EX_NOACTIVATE.0 as isize
-            | WS_EX_TOOLWINDOW.0 as isize
-            | WS_EX_TRANSPARENT.0 as isize;
-        SetWindowLongPtrW(hwnd, GWL_EXSTYLE, ex);
-    }
+    OVERLAY_HWND.store(raw.0 as isize, std::sync::atomic::Ordering::SeqCst);
+    apply_click_through(hwnd);
     // The overlay never takes input: clicks must land on the app
-    // underneath even in the generous fixed window. WebView2 is a
-    // child window covering the client area and hit-tests first, so
-    // the whole child tree needs WS_EX_TRANSPARENT — and it spawns
-    // its children asynchronously, hence the retries.
+    // underneath even in the generous fixed window. The exstyle gets
+    // rewritten sporadically (see apply_click_through), so keep a cheap
+    // background loop re-asserting it for the window's whole lifetime.
     {
         let raw2 = hwnd.0 as isize;
-        std::thread::spawn(move || {
-            use windows::Win32::Foundation::{HWND as HW2, LPARAM};
-            use windows_core::BOOL;
-            use windows::Win32::UI::WindowsAndMessaging::{
-                EnumChildWindows, GetWindowLongPtrW as GL2, SetWindowLongPtrW as SL2,
-                GWL_EXSTYLE as G2, WS_EX_TRANSPARENT as WT2,
-            };
-            unsafe extern "system" fn walk(child: HW2, _: LPARAM) -> BOOL {
-                unsafe {
-                    let cur = GL2(child, G2);
-                    if cur & WT2.0 as isize == 0 {
-                        SL2(child, G2, cur | WT2.0 as isize);
-                    }
-                    let _ = EnumChildWindows(Some(child), Some(walk), LPARAM(0));
-                }
-                BOOL(1)
-            }
-            let parent = HW2(raw2 as *mut std::ffi::c_void);
-            for _ in 0..24 {
-                unsafe {
-                    let cur = GL2(parent, G2);
-                    if cur & WT2.0 as isize == 0 {
-                        SL2(parent, G2, cur | WT2.0 as isize);
-                    }
-                    let _ = EnumChildWindows(Some(parent), Some(walk), LPARAM(0));
-                }
-                std::thread::sleep(std::time::Duration::from_millis(500));
-            }
+        std::thread::spawn(move || loop {
+            apply_click_through(HWND(raw2 as *mut std::ffi::c_void));
+            std::thread::sleep(std::time::Duration::from_millis(250));
         });
     }
     init(hwnd);
@@ -249,6 +266,8 @@ pub fn init(hwnd: HWND) {
                 _root: root,
                 sprite,
                 geometry,
+                glass: true,
+                shown: true,
             });
             Ok(())
         })();
@@ -264,9 +283,32 @@ pub fn init(hwnd: HWND) {
 /// composition units are physical pixels in a DPI-aware process.
 /// (x, y) is the capsule's offset inside the window.
 pub fn set_shape(x: f32, y: f32, width: f32, height: f32, radius: f32, scale: f32) {
+    let s = scale.max(0.5);
+    // Clip the window's hit area to (roughly) the capsule silhouette.
+    // WS_EX_TRANSPARENT only makes the window click-through for same-thread
+    // siblings — clicks against foreign apps still land here. A window
+    // region bounds hit-testing system-wide instead. It does however clip
+    // child-window painting too, so it's inflated past the capsule — the
+    // capsule's shadow/glow need room, the dead zone is what we're killing.
+    let hwnd_raw = OVERLAY_HWND.load(std::sync::atomic::Ordering::SeqCst);
+    if hwnd_raw != 0 {
+        use windows::Win32::Graphics::Gdi::{CreateRoundRectRgn, SetWindowRgn};
+        unsafe {
+            let pad = 20.0 * s;
+            let l = ((x * s) - pad) as i32;
+            let t = ((y * s) - pad) as i32;
+            let rgt = ((x + width) * s + pad).ceil() as i32;
+            let btm = ((y + height) * s + pad).ceil() as i32;
+            let d = (((radius + 20.0) * 2.0) * s).max(1.0) as i32;
+            let rgn = CreateRoundRectRgn(l, t, rgt, btm, d, d);
+            if !rgn.is_invalid() {
+                // SetWindowRgn takes ownership of the region handle.
+                let _ = SetWindowRgn(HWND(hwnd_raw as *mut c_void), Some(rgn), false);
+            }
+        }
+    }
     let guard = BACKDROP.lock().unwrap();
     let Some(b) = guard.as_ref() else { return };
-    let s = scale.max(0.5);
     let size = Vector2 { x: width * s, y: height * s };
     let half = (width.min(height) * s) / 2.0;
     let r = (radius * s).max(0.0).min(half);
@@ -278,10 +320,20 @@ pub fn set_shape(x: f32, y: f32, width: f32, height: f32, radius: f32, scale: f3
     let _ = b.geometry.SetCornerRadius(cr);
 }
 /// Hide/show the blur sprite without touching the window itself.
+/// Effective visibility = glass-enabled AND capsule-shown.
 pub fn set_visible(visible: bool) {
-    let guard = BACKDROP.lock().unwrap();
-    if let Some(b) = guard.as_ref() {
-        let _ = b.sprite.SetIsVisible(visible);
+    let mut guard = BACKDROP.lock().unwrap();
+    if let Some(b) = guard.as_mut() {
+        b.shown = visible;
+        let _ = b.sprite.SetIsVisible(b.glass && b.shown);
+    }
+}
+/// Glass backdrop on/off ("Düz" capsule mode kills the blur entirely).
+pub fn set_glass(enabled: bool) {
+    let mut guard = BACKDROP.lock().unwrap();
+    if let Some(b) = guard.as_mut() {
+        b.glass = enabled;
+        let _ = b.sprite.SetIsVisible(b.glass && b.shown);
     }
 }
 /// Cross-fade the blur with the capsule's own CSS fade — otherwise the

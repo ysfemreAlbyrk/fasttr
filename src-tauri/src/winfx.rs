@@ -36,6 +36,16 @@ pub fn set_visible(visible: bool) {
     imp::set_visible(visible)
 }
 
+/// Re-assert click-through — Windows show path rewrites the exstyle.
+pub fn ensure_click_through(w: &tauri::WebviewWindow) {
+    imp::ensure_click_through(w)
+}
+
+/// Glass backdrop on/off — "Düz" capsule mode disables the blur entirely.
+pub fn set_glass(enabled: bool) {
+    imp::set_glass(enabled)
+}
+
 /// 0.0–1.0 whole-window opacity — used by the hide fade.
 pub fn set_opacity(opacity: f32) {
     imp::set_opacity(opacity)

@@ -19,7 +19,7 @@
 - **Bas-konuş ya da dokun-konuş** — yapılandırılabilir global kısayol; kısa dokunuş toggle moduna geçer; iki tetik biçimi ayrı ayrı açılıp kapatılabilir
 - **Tamamen çevrimdışı** — streaming sherpa-onnx zipformer transducer; hiçbir ses verisi cihazdan çıkmaz
 - **Canlı overlay kapsülü** — konuşurken dalga formu, kısmi transkript ve durum; 9 noktaya konumlandırılabilir, imlecin bulunduğu monitörü takip eder
-- **İki dalga teması** — klasik `bars` ve fizik tabanlı `string` (gerilmiş tel gibi titrer, harmonik sönümlenir)
+- **İki dalga teması** — klasik `bars` ve `string` (merkez hattı etrafında aynalı genlik zarfı — ses dalgası formu, uçları sabitlenmiş lens)
 
 <p align="center">
   <img src="docs/overlay-string.webp" alt="string temalı overlay" />
@@ -34,7 +34,7 @@
 - **Ses izolasyonu** — kayıt öncesi hedef-konuşmacı ayıklama; iki motor: **Voice Isolator** (hafif, önerilen) ve **VoxLock**
 - **Ses kalibrasyonu** — 6 saniyelik kayıtla kişisel ses profili; profil yeniden oluşturulabilir/silinebilir
 - **Model yöneticisi** — STT ve izolasyon modelleri uygulama içinden Hugging Face'den indirilir
-- **Tema** — vurgu rengi (hue + beyaz/siyah), overlay modu (full/mini), pozisyon ızgarası
+- **Tema** — vurgu rengi (hue + beyaz/siyah), overlay modu (full/mini), pozisyon ızgarası, kapsül zemini (**Cam**: şekilli blur / **Düz**: opak) ve iç-dalga parlama (glow) anahtarı
 
 <p align="center">
   <img src="docs/settings-modeller.webp" alt="modeller sayfası" width="760" />
@@ -90,6 +90,15 @@ Rust + Tauri 2.x. Üç ana iş parçacığı:
 - **engine thread** — sherpa-onnx streaming recognizer (hotwords, per-app model swap, kalibrasyon) + opsiyonel ses izolasyonu (Rust port'u: STFT + streaming KV-transformer + overlap-add)
 
 Metin enjeksiyonu panoya yaz + platform kısayolu ile yapıştırma (Windows `SendInput` Ctrl+V, macOS `CGEventPost` Cmd+V) — her uygulamada çalışır.
+
+Windows'ta overlay penceresi hiçbir zaman giriş almaz: `WS_EX_TRANSPARENT`
+arka planda sürekli yeniden uygulanır (show yolu exstyle'ı ara ara sıfırlar)
+ve `SetWindowRgn` pencerenin hit-test bölgesini kapsül silüetine kırpar —
+`WS_EX_TRANSPARENT` yalnızca aynı thread'in pencerelerine karşı saydamdır,
+region ise tıklamayı sistem genelinde alta geçirir. Blur, pencere
+dikdörtgeninin tamamını bulanıklaştıran acrylic yerine
+`Windows.UI.Composition` host-backdrop brush + yuvarlak-geometri clip ile
+kapsülün şeklini birebir takip eder.
 
 ## Gizlilik
 
