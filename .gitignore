@@ -32,3 +32,4 @@ shot*.png
 /*.ps1
 /nul
 /src-tauri/nul
+/dist/
