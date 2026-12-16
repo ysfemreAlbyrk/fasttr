@@ -26,3 +26,9 @@ test.weba
 dl-status.txt
 shot*.png
 /settings.css
+
+# one-off debug artifacts at repo root (screenshots, ad-hoc ps1, NUL spills)
+/*.png
+/*.ps1
+/nul
+/src-tauri/nul
