@@ -86,33 +86,76 @@
   const PAD_BOTTOM = 6;
   const PAD_TOP = 6;
 
-  let lastReported = { w: 0, h: 0 };
-  let resizeTimer = null;
+  let lastSprite = { w: 0, h: 0, x: 0, y: 0, opacity: -1 };
+  let lastRegion = { w: 0, h: 0, x: 0, y: 0 };
+  let regionTimer = null;
+  let lastRegionAt = 0;
 
-  function measureAndReport() {
+  function measureAndReport(forceRegion) {
     // The window no longer resizes — composition sprite updates are cheap,
-    // so stream every frame; the blur tracks the capsule exactly, even
-    // mid-animation.
+    // so stream every frame; the blur tracks the capsule's box and opacity
+    // exactly, even mid-animation. The native window region (hit-test/paint
+    // clip) is refreshed far less often: SetWindowRgn on every frame causes
+    // visible flicker on Windows 10, and the 20px region padding already
+    // covers the small scale/translate pop inside the layout box.
     const rect = capsule.getBoundingClientRect();
     if (rect.width < 2) return;
-    if (Math.abs(rect.width - lastReported.w) < 0.5 && Math.abs(rect.height - lastReported.h) < 0.5
-        && Math.abs(rect.x - (lastReported.x || 0)) < 0.5 && Math.abs(rect.y - (lastReported.y || 0)) < 0.5) return;
-    lastReported = { w: rect.width, h: rect.height, x: rect.x, y: rect.y };
-    const radius = parseFloat(getComputedStyle(capsule).borderTopLeftRadius) || rect.height / 2;
+    const cs = getComputedStyle(capsule);
+    const opacity = parseFloat(cs.opacity);
+    const elOpacity = Number.isFinite(opacity) ? opacity : 1;
+    const radiusCss = parseFloat(cs.borderTopLeftRadius) || rect.height / 2;
+    // getBoundingClientRect includes CSS transform scale; border-radius does
+    // not — scale the radius with the visual box so corners stay aligned.
+    const sx = capsule.offsetWidth > 0 ? rect.width / capsule.offsetWidth : 1;
+    const radius = radiusCss * Math.min(1, sx);
+
+    const moved = Math.abs(rect.width - lastSprite.w) >= 0.35
+      || Math.abs(rect.height - lastSprite.h) >= 0.35
+      || Math.abs(rect.x - lastSprite.x) >= 0.35
+      || Math.abs(rect.y - lastSprite.y) >= 0.35
+      || Math.abs(elOpacity - lastSprite.opacity) >= 0.008;
+    if (!moved && !forceRegion) return;
+
+    let regionNow = !!forceRegion;
+    const now = performance.now();
+    if (!regionNow) {
+      const dz = Math.max(
+        Math.abs(rect.x - lastRegion.x),
+        Math.abs(rect.y - lastRegion.y),
+        Math.abs(rect.width - lastRegion.w),
+        Math.abs(rect.height - lastRegion.h),
+      );
+      if (dz > 14 && now - lastRegionAt > 90) {
+        regionNow = true;
+      } else if (dz > 1.5) {
+        // trailing edge update once the animation settles
+        clearTimeout(regionTimer);
+        regionTimer = setTimeout(() => {
+          regionTimer = null;
+          measureAndReport(true);
+        }, 140);
+      }
+    }
+    lastSprite = { w: rect.width, h: rect.height, x: rect.x, y: rect.y, opacity: elOpacity };
+    if (regionNow) {
+      lastRegion = { w: rect.width, h: rect.height, x: rect.x, y: rect.y };
+      lastRegionAt = now;
+    }
     core.invoke('cmd_overlay_resize', {
       width: 0, height: 0,
       x: rect.x, y: rect.y,
       capsuleWidth: rect.width, capsuleHeight: rect.height,
-      radius,
+      radius, opacity: elOpacity,
+      region: regionNow,
     }).catch(() => {});
   }
 
   // ResizeObserver misses nothing, but CSS transitions land between its
   // notifications — a light rAF pump while visible keeps tracking exact.
-  (function pump() { measureAndReport(); requestAnimationFrame(pump); })();
+  (function pump() { measureAndReport(false); requestAnimationFrame(pump); })();
 
   if ('ResizeObserver' in window) {
-    new ResizeObserver(measureAndReport).observe(capsule);
+    new ResizeObserver(() => measureAndReport(false)).observe(capsule);
   }
 
   // ------------------------------------------------------------ bars theme
@@ -503,7 +546,7 @@
       startLoop();
     }
     if (mode === 'mini') statusEl.style.display = 'none';
-    measureAndReport();
+    measureAndReport(true);
   }
 
   let hintTimer = null;
@@ -533,7 +576,7 @@
       capsule.classList.remove('visible');
       stage.classList.remove('visible');
     }
-    measureAndReport();
+    measureAndReport(true);
   }
 
   // ------------------------------------------------------------ events
@@ -578,6 +621,10 @@
   }
 
   async function boot() {
+    try {
+      const glassOk = await core.invoke('cmd_glass_available');
+      if (glassOk === false) document.body.classList.add('no-glass');
+    } catch (e) { /* assume glass */ }
     try {
       const cfg = await core.invoke('cmd_get_config');
       hue = cfg.accent_hue ?? 28;

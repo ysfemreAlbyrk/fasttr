@@ -84,8 +84,11 @@ html, body {
   z-index: 1;
 }
 
-/* Düz zemin: blur kapalı, kapsül tamamen opak */
-body.solid #capsule {
+/* Düz zemin: blur kapalı, kapsül tamamen opak.
+   no-glass: platformda şekilli blur yok (ör. Windows 10) — yarı saydam
+   kapsül bulanıklaşmadan okunaksız görünmesin diye aynı mat zemin. */
+body.solid #capsule,
+body.no-glass #capsule {
   background:
     linear-gradient(168deg, hsl(260 10% 11% / 0.98), hsl(260 14% 7% / 0.99));
 }
@@ -299,6 +302,15 @@ body[data-mode="mini"] #capsule[data-state="inserting"] {
   padding: 7px 14px;
   opacity: 1;
   background: linear-gradient(168deg, hsl(260 10% 11% / 0.5), hsl(260 14% 7% / 0.62));
+}
+
+body[data-mode="mini"].solid #capsule[data-state="listening"],
+body[data-mode="mini"].solid #capsule[data-state="finalizing"],
+body[data-mode="mini"].solid #capsule[data-state="inserting"],
+body[data-mode="mini"].no-glass #capsule[data-state="listening"],
+body[data-mode="mini"].no-glass #capsule[data-state="finalizing"],
+body[data-mode="mini"].no-glass #capsule[data-state="inserting"] {
+  background: linear-gradient(168deg, hsl(260 10% 11% / 0.97), hsl(260 14% 7% / 0.99));
 }
 
 body[data-mode="mini"] #row-wave {

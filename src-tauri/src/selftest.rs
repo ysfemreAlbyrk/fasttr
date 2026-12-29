@@ -22,15 +22,6 @@ pub fn run(wav: Option<PathBuf>, model_id: Option<String>) -> i32 {
     };
     println!("selftest: model dir = {}", model_dir.display());
 
-    let rec = match Recognizer::new(&model_dir, 2, None) {
-        Ok(r) => r,
-        Err(e) => {
-            eprintln!("selftest: recognizer creation failed: {e}");
-            return 1;
-        }
-    };
-    println!("selftest: recognizer created — FFI layout OK");
-
     let samples: Vec<f32> = match wav {
         Some(path) => match read_wav_f32(&path) {
             Ok((data, rate)) => {
@@ -66,6 +57,78 @@ pub fn run(wav: Option<PathBuf>, model_id: Option<String>) -> i32 {
             v
         }
     };
+
+    if let Some((asr, vad)) = crate::models::tinyasr_files(&model_dir) {
+        let mut models = match tinyasr::Models::load_file(&asr, &vad) {
+            Ok(m) => m,
+            Err(e) => {
+                eprintln!("selftest: tinyasr load failed: {e}");
+                return 1;
+            }
+        };
+        models.set_threads(2);
+        let langs = models.langs();
+        let lang = if langs.iter().any(|l| l.eq_ignore_ascii_case("tr")) {
+            "tr".to_string()
+        } else {
+            langs.first().map(|s| s.to_string()).unwrap_or_default()
+        };
+        let mut sess = match tinyasr::Session::new(&models, &lang, tinyasr::Options::default()) {
+            Ok(s) => s,
+            Err(e) => {
+                eprintln!("selftest: tinyasr session failed: {e}");
+                return 1;
+            }
+        };
+        println!("selftest: tinyasr loaded ({:?}) — inference starting", langs);
+        let mut events = Vec::new();
+        let mut max_push = std::time::Duration::ZERO;
+        let mut total_push = std::time::Duration::ZERO;
+        for chunk in samples.chunks(1600) {
+            let t0 = std::time::Instant::now();
+            events.extend(sess.push(chunk));
+            let d = t0.elapsed();
+            total_push += d;
+            if d > max_push { max_push = d; }
+        }
+        let t_fin = std::time::Instant::now();
+        events.extend(sess.finish());
+        let fin_d = t_fin.elapsed();
+        println!(
+            "selftest: tinyasr timing: audio={:.2}s push_total={}ms push_max={}ms finish={}ms",
+            samples.len() as f64 / 16000.0,
+            total_push.as_millis(),
+            max_push.as_millis(),
+            fin_d.as_millis()
+        );
+        let mut out = String::new();
+        for ev in events {
+            match ev {
+                tinyasr::Event::Commit(words) | tinyasr::Event::Replace(words) => {
+                    for w in words {
+                        if !out.is_empty() && !w.join {
+                            out.push(' ');
+                        }
+                        out.push_str(&w.text);
+                    }
+                }
+                _ => {}
+            }
+        }
+        println!("selftest: decode completed without crashing");
+        println!("selftest: result = \"{}\"", out.trim());
+        println!("selftest: PASS");
+        return 0;
+    }
+
+    let rec = match Recognizer::new(&model_dir, 2, None) {
+        Ok(r) => r,
+        Err(e) => {
+            eprintln!("selftest: recognizer creation failed: {e}");
+            return 1;
+        }
+    };
+    println!("selftest: recognizer created — FFI layout OK");
 
     let stream = rec.create_stream();
     // Feed in realistic ~100 ms chunks like the engine does.

@@ -137,6 +137,7 @@ fn main() {
             cmd_list_models,
             cmd_vk_label_list,
             cmd_overlay_resize,
+            cmd_glass_available,
             cmd_enrollment_status,
             cmd_history,
             cmd_copy_text,
@@ -443,6 +444,31 @@ fn finish_recording(app: &AppHandle, shared: &Arc<Shared>) {
     }
 }
 fn handle_final(app: &AppHandle, shared: &Arc<Shared>, text: String) {
+    let (state_now, finalize_ms) = {
+        let st = shared.state.lock();
+        (
+            *st,
+            match *st {
+                RecState::Finalizing { since } => Some(since.elapsed().as_millis()),
+                _ => None,
+            },
+        )
+    };
+    if !matches!(state_now, RecState::Finalizing { .. }) {
+        // Late Final from a session the watchdog already reset — do not paste
+        // stale text into whatever the user is doing now.
+        eprintln!(
+            "[fasttr] geç gelen final yok sayıldı ({} karakter)",
+            text.chars().count()
+        );
+        return;
+    }
+    if cfg!(debug_assertions) {
+        eprintln!(
+            "[debug][fasttr] final iletildi — finalize gecikmesi {}ms",
+            finalize_ms.unwrap_or(0)
+        );
+    }
     eprintln!("[fasttr] final: {} → {}", text.chars().take(50).collect::<String>(), shared.session_app.lock());
     {
         let mut st = shared.state.lock();
@@ -840,8 +866,12 @@ fn cmd_set_config(
 }
 /// The capsule measures itself in the webview and asks the native side to
 /// hug it — the acrylic blur only looks right when the window matches the
-/// capsule's silhouette.
+/// capsule's silhouette. `set_sprite` runs every animation frame (cheap
+/// composition update); the hit-test region is only refreshed when the
+/// frontend flags `region` (throttled + settled), avoiding per-frame
+/// SetWindowRgn churn that flickers on Windows 10.
 #[tauri::command]
+#[allow(clippy::too_many_arguments)]
 fn cmd_overlay_resize(
     app: AppHandle,
     width: f64,
@@ -851,21 +881,33 @@ fn cmd_overlay_resize(
     capsule_width: Option<f64>,
     capsule_height: Option<f64>,
     radius: Option<f64>,
+    opacity: Option<f64>,
+    region: Option<bool>,
 ) {
     let _ = (width, height); // window size is fixed per mode now
     if let (Some(cx), Some(cy), Some(cw), Some(ch)) = (x, y, capsule_width, capsule_height) {
         if let Some(win) = overlay_window(&app) {
             let scale = win.scale_factor().unwrap_or(1.0) as f32;
-            winfx::set_shape(
+            let r = radius.unwrap_or(ch / 2.0) as f32;
+            winfx::set_sprite(
                 cx as f32,
                 cy as f32,
                 cw as f32,
                 ch as f32,
-                radius.unwrap_or(ch / 2.0) as f32,
+                r,
+                opacity.unwrap_or(1.0) as f32,
                 scale,
             );
+            if region.unwrap_or(false) {
+                winfx::set_region(cx as f32, cy as f32, cw as f32, ch as f32, r, scale);
+            }
         }
     }
+}
+
+#[tauri::command]
+fn cmd_glass_available() -> bool {
+    winfx::glass_available()
 }
 #[tauri::command]
 fn cmd_list_models() -> Vec<(String, String)> {

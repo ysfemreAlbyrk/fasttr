@@ -16,11 +16,44 @@ pub struct ModelInfo {
     /// Display name — from the model's own config.json when present.
     pub name: String,
 }
+/// Locate TinyASR runtime files inside a model directory: the uncompressed
+/// recognizer (`*.tzf`) and the Silero VAD ONNX. TinyASR models ship as
+/// `.tzf.gz` on HF; the downloader gunzips them in place.
+pub fn tinyasr_files(dir: &Path) -> Option<(PathBuf, PathBuf)> {
+    let vad = dir.join("silero_vad.onnx");
+    if !vad.exists() {
+        return None;
+    }
+    let preferred = dir.join("model.tzf");
+    if preferred.exists() {
+        return Some((preferred, vad));
+    }
+    let rd = fs::read_dir(dir).ok()?;
+    for e in rd.flatten() {
+        let p = e.path();
+        if p.is_file() && p.extension().is_some_and(|x| x.eq_ignore_ascii_case("tzf")) {
+            return Some((p, vad));
+        }
+    }
+    None
+}
+/// Optional `tinypar` paragraph model (`*.tpar`) in a TinyASR directory.
+pub fn tinyasr_para_file(dir: &Path) -> Option<PathBuf> {
+    let rd = fs::read_dir(dir).ok()?;
+    for e in rd.flatten() {
+        let p = e.path();
+        if p.is_file() && p.extension().is_some_and(|x| x.eq_ignore_ascii_case("tpar")) {
+            return Some(p);
+        }
+    }
+    None
+}
 pub fn is_model_dir(p: &Path) -> bool {
-    p.join("tokens.txt").exists()
+    let sherpa = p.join("tokens.txt").exists()
         && p.join("encoder.int8.onnx").exists()
         && p.join("decoder.int8.onnx").exists()
-        && p.join("joiner.int8.onnx").exists()
+        && p.join("joiner.int8.onnx").exists();
+    sherpa || tinyasr_files(p).is_some()
 }
 fn load_info(dir: &Path) -> ModelInfo {
     let id = dir
@@ -37,7 +70,13 @@ fn load_info(dir: &Path) -> ModelInfo {
                 .as_str()
                 .map(|s| s.to_string())
         })
-        .unwrap_or_else(|| id.clone());
+        .unwrap_or_else(|| {
+            if tinyasr_files(dir).is_some() && id == "tinyasr-tr" {
+                "TinyASR Türkçe".to_string()
+            } else {
+                id.clone()
+            }
+        });
     ModelInfo {
         path: dir.to_path_buf(),
         id,
@@ -228,6 +267,19 @@ pub fn catalog() -> &'static [CatalogEntry] {
             approx_mb: 72,
         },
         CatalogEntry {
+            id: "tinyasr-tr",
+            kind: "stt",
+            label: "TinyASR Türkçe",
+            desc: "Telegram Messenger tinyasr — INT4, tr + az, düşük RAM",
+            repo: "TelegramMessenger/TinyASR",
+            files: &[
+                ("models/tr-az.tzf.gz", "tr-az.tzf"),
+                ("models/silero_vad.onnx.gz", "silero_vad.onnx"),
+                ("models/tinypar.tpar.gz", "tinypar.tpar"),
+            ],
+            approx_mb: 32,
+        },
+        CatalogEntry {
             id: "voxlock-model",
             kind: "iso",
             label: "VoxLock",
@@ -392,7 +444,15 @@ fn run_download(app: &tauri::AppHandle, entry: &'static CatalogEntry) {
             }
         }
         done_bytes += sizes[i].max(fs::metadata(&part).map(|m| m.len()).unwrap_or(0));
-        if let Err(e) = fs::rename(&part, &dest) {
+        if remote.ends_with(".gz") {
+            // HF ships TinyASR runtime files gzipped; the library wants
+            // uncompressed .tzf / .onnx / .tpar.
+            if let Err(e) = gunzip_to(&part, &dest) {
+                let _ = fs::remove_file(&part);
+                return fail(format!("açma hatası ({remote}): {e}"));
+            }
+            let _ = fs::remove_file(&part);
+        } else if let Err(e) = fs::rename(&part, &dest) {
             return fail(format!("dosya yazılamadı: {e}"));
         }
     }
@@ -401,6 +461,16 @@ fn run_download(app: &tauri::AppHandle, entry: &'static CatalogEntry) {
         app,
         serde_json::json!({"id": entry.id, "done": true, "ok": true}),
     );
+}
+fn gunzip_to(src: &Path, dest: &Path) -> Result<(), String> {
+    use std::io::Write;
+    let f = fs::File::open(src).map_err(|e| e.to_string())?;
+    let mut dec = flate2::read::GzDecoder::new(std::io::BufReader::new(f));
+    let out = fs::File::create(dest).map_err(|e| e.to_string())?;
+    let mut w = std::io::BufWriter::new(out);
+    std::io::copy(&mut dec, &mut w).map_err(|e| e.to_string())?;
+    w.flush().map_err(|e| e.to_string())?;
+    Ok(())
 }
 /// Remove a downloaded/installed model bundle by catalog id.
 pub fn delete_model(id: &str) -> Result<(), String> {

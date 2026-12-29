@@ -1,6 +1,6 @@
 [package]
 name = "fasttr"
-version = "0.2.0"
+version = "0.3.0"
 edition = "2024"
 
 [dependencies]
@@ -15,6 +15,8 @@ tauri-plugin-single-instance = "2.5.5"
 ort = { version = "2.0.0-rc.15", features = ["load-dynamic"] }
 rustfft = "6.4.1"
 ndarray = "0.17.2"
+flate2 = "1"
+tinyasr = { path = "../deps/tinyasr" }
 
 [target.'cfg(windows)'.dependencies]
 windows-core = "0.101.0"
@@ -31,3 +33,9 @@ core-foundation = "0.10.1"
 [build-dependencies]
 png = "0.18.1"
 tauri-build = { version = "2.8.0", features = [] }
+
+# TinyASR is pure-Rust inference with tight SIMD/scalar loops — unoptimized
+# debug builds run it slower than realtime (final pass >8 s, ring overflows).
+# Keep it optimized even in `cargo run` dev builds.
+[profile.dev.package.tinyasr]
+opt-level = 3

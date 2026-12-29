@@ -50,3 +50,31 @@ pub fn set_glass(enabled: bool) {
 pub fn set_opacity(opacity: f32) {
     imp::set_opacity(opacity)
 }
+
+/// Whether true shaped glass (host backdrop blur) is available on this
+/// platform/OS version. Windows 10 has no host backdrop brush — the frontend
+/// falls back to an opaque matte capsule there.
+pub fn glass_available() -> bool {
+    imp::glass_available()
+}
+
+/// Update only the blur sprite's animated box + opacity (cheap; called every
+/// animation frame). The click-through region is left untouched.
+#[allow(clippy::too_many_arguments)]
+pub fn set_sprite(
+    x: f32,
+    y: f32,
+    width: f32,
+    height: f32,
+    radius: f32,
+    opacity: f32,
+    scale: f32,
+) {
+    imp::set_sprite(x, y, width, height, radius, opacity, scale)
+}
+
+/// Update only the window hit-test/paint region (coarse, throttled by the
+/// frontend — SetWindowRgn on every animation frame causes Win10 flicker).
+pub fn set_region(x: f32, y: f32, width: f32, height: f32, radius: f32, scale: f32) {
+    imp::set_region(x, y, width, height, radius, scale)
+}

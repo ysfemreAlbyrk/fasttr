@@ -26,3 +26,11 @@ pub fn ensure_click_through(_w: &tauri::WebviewWindow) {}
 /// No-op — the DOM fade owns opacity transitions.
 pub fn set_glass(_enabled: bool) {}
 pub fn set_opacity(_opacity: f32) {}
+
+/// Transparent window + CSS capsule: the glass styling is purely DOM-side.
+pub fn glass_available() -> bool {
+    true
+}
+
+pub fn set_sprite(_x: f32, _y: f32, _w: f32, _h: f32, _r: f32, _o: f32, _s: f32) {}
+pub fn set_region(_x: f32, _y: f32, _w: f32, _h: f32, _r: f32, _s: f32) {}

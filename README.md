@@ -48,6 +48,7 @@ Hiçbir model dosyası repoda yok — ilk kurulumda uygulama içi **Modeller** s
 |---|---|---|---|
 | Turkish STT 66M v2 | konuşma tanıma | [mihuai/turkish-stt-66m-v2](https://huggingface.co/mihuai/turkish-stt-66m-v2) | ~72 MB |
 | Turkish STT Devs | konuşma tanıma | [mihuai/turkish-stt-devs](https://huggingface.co/mihuai/turkish-stt-devs) | ~72 MB |
+| TinyASR Türkçe | konuşma tanıma | [TelegramMessenger/TinyASR](https://huggingface.co/TelegramMessenger/TinyASR) (tr-az) | ~32 MB |
 | Voice Isolator | ses izolasyonu | [Scicom-intl/voice-isolator-cpu](https://huggingface.co/Scicom-intl/voice-isolator-cpu) | ~28 MB |
 | VoxLock | ses izolasyonu | [arbazsiddiqui/voxlock](https://huggingface.co/arbazsiddiqui/voxlock) | ~79 MB |
 
@@ -87,7 +88,7 @@ Rust + Tauri 2.x. Üç ana iş parçacığı:
 
 - **hook thread** — Windows'da `WH_KEYBOARD_LL`, macOS'ta `CGEventTap` global kısayol; swallow destekli
 - **audio thread** — cpal capture → ring buffer → engine
-- **engine thread** — sherpa-onnx streaming recognizer (hotwords, per-app model swap, kalibrasyon) + opsiyonel ses izolasyonu (Rust port'u: STFT + streaming KV-transformer + overlap-add)
+- **engine thread** — sherpa-onnx streaming recognizer ya da TinyASR (hotwords, per-app model swap, kalibrasyon) + opsiyonel ses izolasyonu (Rust port'u: STFT + streaming KV-transformer + overlap-add)
 
 Metin enjeksiyonu panoya yaz + platform kısayolu ile yapıştırma (Windows `SendInput` Ctrl+V, macOS `CGEventPost` Cmd+V) — her uygulamada çalışır.
 
@@ -98,7 +99,10 @@ ve `SetWindowRgn` pencerenin hit-test bölgesini kapsül silüetine kırpar —
 region ise tıklamayı sistem genelinde alta geçirir. Blur, pencere
 dikdörtgeninin tamamını bulanıklaştıran acrylic yerine
 `Windows.UI.Composition` host-backdrop brush + yuvarlak-geometri clip ile
-kapsülün şeklini birebir takip eder.
+kapsülün şeklini birebir takip eder. Host-backdrop Windows 11'e özgüdür;
+Windows 10'da pencere çerçevesiz `WS_POPUP` + `DWMNCRP_DISABLED` ve 2 px
+içeriden kırpılmış bölgeyle tamamen çerçevesiz kalır, kapsül de bulanıklaşma
+olmadan opak mat zeminle çizilir.
 
 ## Gizlilik
 
@@ -110,3 +114,4 @@ Her şey cihazda: model ağırlıkları, ses profili (`voice-enrollment.bin`), t
 - [mihuai](https://huggingface.co/mihuai) — Türkçe zipformer modelleri
 - [Scicom-intl](https://huggingface.co/Scicom-intl) — voice-isolator-cpu
 - [arbazsiddiqui/voxlock](https://huggingface.co/arbazsiddiqui/voxlock) — VoxLock
+- [TelegramMessenger/TinyASR](https://huggingface.co/TelegramMessenger/TinyASR) / [dkaraush/tinyasr](https://github.com/dkaraush/tinyasr) — TinyASR INT4 konuşma tanıma (GPL-3.0-or-later)

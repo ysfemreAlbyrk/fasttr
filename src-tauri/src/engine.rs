@@ -2,7 +2,7 @@
 //! the streaming session lifecycle. Runs on its own thread; communicates
 //! with the rest of the app over plain channels (UI-agnostic).
 
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::sync::mpsc::{Receiver, Sender, TryRecvError};
 use std::thread;
 use std::time::{Duration, Instant};
@@ -91,6 +91,214 @@ struct Session {
     last_emitted: String,
     started: Instant,
     app: String,
+}
+
+// ---------------------------------------------------------------------------
+// Recognition backends: sherpa-onnx streaming zipformer + TinyASR
+// ---------------------------------------------------------------------------
+
+enum Backend {
+    Sherpa(Recognizer),
+    Tiny(TinyBackend),
+}
+
+struct TinyBackend {
+    /// Boxed so the heap address stays put while sessions borrow it.
+    models: Box<tinyasr::Models>,
+    /// The one language every session recognizes in.
+    lang: String,
+}
+
+impl TinyBackend {
+    fn load(dir: &Path) -> Result<Self, String> {
+        let (asr_path, vad_path) = crate::models::tinyasr_files(dir)
+            .ok_or_else(|| "tinyasr model dosyaları eksik".to_string())?;
+        let mut models = tinyasr::Models::load_file(&asr_path, &vad_path)
+            .map_err(|e| format!("tinyasr yüklenemedi: {e}"))?;
+        models.set_threads(2);
+        if let Some(para) = crate::models::tinyasr_para_file(dir) {
+            if let Err(e) = models.set_para_file(Some(&para)) {
+                eprintln!("[engine] tinypar yüklenemedi: {e}");
+            }
+        }
+        let langs = models.langs();
+        let has_tr = langs.iter().any(|l| {
+            l.eq_ignore_ascii_case("tr")
+                || l.split(['-', '_'])
+                    .next()
+                    .is_some_and(|b| b.eq_ignore_ascii_case("tr"))
+        });
+        let lang = if has_tr {
+            "tr".to_string()
+        } else {
+            langs.first().map(|s| s.to_string()).unwrap_or_default()
+        };
+        if lang.is_empty() {
+            return Err("tinyasr modeli dil içermiyor".to_string());
+        }
+        eprintln!(
+            "[engine] tinyasr hazır: diller {:?}, seçili {}",
+            langs, lang
+        );
+        Ok(Self {
+            models: Box::new(models),
+            lang,
+        })
+    }
+}
+
+fn load_backend(path: &Path, hw_text: Option<&str>) -> Result<Backend, String> {
+    if crate::models::tinyasr_files(path).is_some() {
+        TinyBackend::load(path).map(Backend::Tiny)
+    } else {
+        Recognizer::new(path, 2, hw_text).map(Backend::Sherpa)
+    }
+}
+
+struct TinyStream {
+    session: tinyasr::Session<'static>,
+    committed: String,
+    partial: String,
+}
+
+fn words_text(words: &[tinyasr::Word]) -> String {
+    let mut out = String::new();
+    append_words(&mut out, words);
+    out
+}
+
+fn append_words(out: &mut String, words: &[tinyasr::Word]) {
+    for w in words {
+        if !out.is_empty() && !w.join {
+            out.push(' ');
+        }
+        out.push_str(&w.text);
+    }
+}
+
+fn join_parts(a: &str, b: &str) -> String {
+    match (a.trim().is_empty(), b.trim().is_empty()) {
+        (true, _) => b.to_string(),
+        (_, true) => a.to_string(),
+        _ => format!("{} {}", a.trim_end(), b.trim_start()),
+    }
+}
+
+impl TinyStream {
+    fn apply_events(&mut self, events: Vec<tinyasr::Event>) {
+        for ev in events {
+            match ev {
+                tinyasr::Event::Commit(words) => {
+                    append_words(&mut self.committed, &words);
+                    self.partial.clear();
+                }
+                tinyasr::Event::Replace(words) => {
+                    self.committed = words_text(&words);
+                    self.partial.clear();
+                }
+                tinyasr::Event::Partial { open, tail } => {
+                    let open_s = words_text(&open);
+                    let tail_s = words_text(&tail);
+                    self.partial = join_parts(&open_s, &tail_s);
+                }
+                tinyasr::Event::Eou { .. } => {}
+            }
+        }
+    }
+    fn text(&self) -> String {
+        join_parts(&self.committed, &self.partial)
+    }
+}
+
+enum LiveStream {
+    Sherpa(crate::sherpa::Stream),
+    Tiny(TinyStream),
+}
+
+fn new_stream(backend: &Backend, hw_text: Option<&str>) -> Result<LiveStream, String> {
+    match backend {
+        Backend::Sherpa(r) => Ok(LiveStream::Sherpa(r.create_stream())),
+        Backend::Tiny(t) => {
+            let models_ptr: *const tinyasr::Models = &*t.models;
+            // SAFETY: `t.models` is heap-owned by the backend and never
+            // dropped while a stream exists — the engine drops `stream`
+            // before replacing or dropping `backend`. The session only
+            // holds `&Models` for its lifetime.
+            let models: &'static tinyasr::Models = unsafe { &*models_ptr };
+            let mut session = tinyasr::Session::new(models, &t.lang, tinyasr::Options::default())?;
+            if let Some(hw) = hw_text {
+                let phrases: Vec<&str> = hw
+                    .lines()
+                    .map(str::trim)
+                    .filter(|l| !l.is_empty())
+                    .collect();
+                if !phrases.is_empty() {
+                    session.set_context_phrases(&phrases, 1.5);
+                }
+            }
+            Ok(LiveStream::Tiny(TinyStream {
+                session,
+                committed: String::new(),
+                partial: String::new(),
+            }))
+        }
+    }
+}
+
+impl LiveStream {
+    fn accept_waveform(&mut self, sample_rate: i32, samples: &[f32]) {
+        match self {
+            LiveStream::Sherpa(s) => s.accept_waveform(sample_rate, samples),
+            LiveStream::Tiny(t) => {
+                let events = t.session.push(samples);
+                t.apply_events(events);
+            }
+        }
+    }
+    fn drain_decode(&mut self) {
+        if let LiveStream::Sherpa(s) = self {
+            s.drain_decode();
+        }
+    }
+    fn text(&self) -> String {
+        match self {
+            LiveStream::Sherpa(s) => s.result_text(),
+            LiveStream::Tiny(t) => t.text(),
+        }
+    }
+    /// sherpa segments on long pauses: return the finished segment and reset.
+    /// TinyASR commits sentences internally, so the segment lives in `text`.
+    fn take_endpoint_segment(&mut self) -> Option<String> {
+        match self {
+            LiveStream::Sherpa(s) => {
+                if s.is_endpoint() {
+                    let seg = s.result_text();
+                    s.reset();
+                    Some(seg)
+                } else {
+                    None
+                }
+            }
+            LiveStream::Tiny(_) => None,
+        }
+    }
+    /// End of input: flush the tail and return the final text.
+    fn finish(mut self) -> String {
+        match &mut self {
+            LiveStream::Sherpa(st) => {
+                let tail = vec![0f32; TARGET_SAMPLE_RATE as usize / 2];
+                st.accept_waveform(TARGET_SAMPLE_RATE as i32, &tail);
+                st.input_finished();
+                st.drain_decode();
+                st.result_text()
+            }
+            LiveStream::Tiny(t) => {
+                let events = t.session.finish();
+                t.apply_events(events);
+                t.committed.clone()
+            }
+        }
+    }
 }
 
 fn load_enrollment(path: &std::path::Path) -> Option<Vec<f32>> {
@@ -277,11 +485,18 @@ fn run(
     dict: Vec<DictEntry>,
     profiles: Vec<AppProfile>,
 ) {
+    let engine_started = Instant::now();
     let mut dict_entries = dict;
     let mut app_profiles = profiles;
     let mut hw_text = hotwords_text(&dict_entries);
+    // Debug-mode timing for every dictation (recording → final).
+    let mut sess_t0: Option<Instant> = None;
+    let mut sess_feed: Duration = Duration::ZERO;
+    let mut sess_feed_max: Duration = Duration::ZERO;
+    let mut sess_chunks: u32 = 0;
+    let mut sess_samples: usize = 0;
     // Load the model up-front — the encoder is ~70 MB and takes a moment.
-    let mut recognizer = match Recognizer::new(&model_dir, 2, hw_text.as_deref()) {
+    let mut backend = match load_backend(&model_dir, hw_text.as_deref()) {
         Ok(r) => {
             let _ = event_tx.send(EngineEvent::ModelReady(Ok(())));
             Some(r)
@@ -308,7 +523,7 @@ fn run(
 
     let mut resampler = Resampler::new(input_rate, TARGET_SAMPLE_RATE);
     let mut session: Option<Session> = None;
-    let mut stream: Option<crate::sherpa::Stream> = None;
+    let mut stream: Option<LiveStream> = None;
     let mut pcm_buf = vec![0f32; 8192];
     let mut pending_16k: Vec<f32> = Vec::new();
     let mut level: f32 = 0.0;
@@ -332,7 +547,18 @@ fn run(
                         capturing = denoiser.is_some() && enrollment.is_none();
                         eprintln!("[engine] izolasyon (uygulama profili): {effective_iso}");
                     }
-                    if let Some(rec) = &recognizer {
+                    if let Some(b) = &backend {
+                        sess_t0 = Some(Instant::now());
+                        sess_feed = Duration::ZERO;
+                        sess_feed_max = Duration::ZERO;
+                        sess_chunks = 0;
+                        sess_samples = 0;
+                        if cfg!(debug_assertions) {
+                            eprintln!(
+                                "[debug][engine] oturum başladı [t+{:.2}s]",
+                                engine_started.elapsed().as_secs_f64()
+                            );
+                        }
                         resampler.reset();
                         // Drop audio captured while idle.
                         let n = audio_cons.occupied_len();
@@ -349,7 +575,13 @@ fn run(
                                 }
                             }
                         }
-                        stream = Some(rec.create_stream());
+                        stream = match new_stream(b, hw_text.as_deref()) {
+                            Ok(s) => Some(s),
+                            Err(e) => {
+                                eprintln!("[engine] oturum açılamadı: {e}");
+                                None
+                            }
+                        };
                         session = Some(Session {
                             committed: String::new(),
                             last_emitted: String::new(),
@@ -358,7 +590,21 @@ fn run(
                         });
                     }
                 }
-                Ok(EngineCommand::StopSession) => stop = true,
+                Ok(EngineCommand::StopSession) => {
+                    stop = true;
+                    if cfg!(debug_assertions) {
+                        let rec_secs = sess_t0.map(|t| t.elapsed().as_secs_f64()).unwrap_or(0.0);
+                        eprintln!(
+                            "[debug][engine] kayıt bitti — süre {:.2}s, ses {:.2}s, besleme {}ms (maks {}ms, {} parça) [t+{:.2}s]",
+                            rec_secs,
+                            sess_samples as f64 / TARGET_SAMPLE_RATE as f64,
+                            sess_feed.as_millis(),
+                            sess_feed_max.as_millis(),
+                            sess_chunks,
+                            engine_started.elapsed().as_secs_f64()
+                        );
+                    }
+                }
                 Ok(EngineCommand::CancelSession) => cancel = true,
                 Ok(EngineCommand::ReloadModel(path)) => {
                     // Drop any active session without emitting a final result —
@@ -366,10 +612,10 @@ fn run(
                     stream = None;
                     session = None;
                     pending_16k.clear();
-                    recognizer = None; // free the old encoder before allocating
-                    match Recognizer::new(&path, 2, hw_text.as_deref()) {
+                    backend = None; // free the old encoder before allocating
+                    match load_backend(&path, hw_text.as_deref()) {
                         Ok(r) => {
-                            recognizer = Some(r);
+                            backend = Some(r);
                             cur_model_dir = path.clone();
                             let _ = event_tx.send(EngineEvent::ModelReady(Ok(())));
                             eprintln!("[engine] model değiştirildi: {}", path.display());
@@ -389,18 +635,24 @@ fn run(
                     dict_entries = entries;
                     if new_hw != hw_text {
                         hw_text = new_hw;
-                        // Hotwords are baked into the recognizer — rebuild it.
+                        // Hotwords are baked into the sherpa recognizer — rebuild it.
+                        // TinyASR applies them as context phrases at session start,
+                        // so dropping the live stream is enough there.
                         stream = None;
                         session = None;
-                        recognizer = None;
-                        match Recognizer::new(&cur_model_dir, 2, hw_text.as_deref()) {
-                            Ok(r) => {
-                                recognizer = Some(r);
-                                let _ = event_tx.send(EngineEvent::ModelReady(Ok(())));
-                                eprintln!("[engine] sözlük uygulandı (hotwords güncel)");
-                            }
-                            Err(e) => {
-                                let _ = event_tx.send(EngineEvent::ModelReady(Err(e)));
+                        if matches!(backend, Some(Backend::Tiny(_))) {
+                            eprintln!("[engine] sözlük güncellendi (tinyasr bağlamı)");
+                        } else {
+                            backend = None;
+                            match load_backend(&cur_model_dir, hw_text.as_deref()) {
+                                Ok(r) => {
+                                    backend = Some(r);
+                                    let _ = event_tx.send(EngineEvent::ModelReady(Ok(())));
+                                    eprintln!("[engine] sözlük uygulandı (hotwords güncel)");
+                                }
+                                Err(e) => {
+                                    let _ = event_tx.send(EngineEvent::ModelReady(Err(e)));
+                                }
                             }
                         }
                     }
@@ -422,10 +674,10 @@ fn run(
                         stream = None;
                         session = None;
                         pending_16k.clear();
-                        recognizer = None;
-                        match Recognizer::new(&path, 2, hw_text.as_deref()) {
+                        backend = None;
+                        match load_backend(&path, hw_text.as_deref()) {
                             Ok(r) => {
-                                recognizer = Some(r);
+                                backend = Some(r);
                                 cur_model_dir = path.clone();
                                 let _ = event_tx.send(EngineEvent::ModelReady(Ok(())));
                                 eprintln!("[engine] model (uygulama profili): {}", path.display());
@@ -473,7 +725,8 @@ fn run(
                         buf.extend_from_slice(&pending_16k);
                     }
                 }
-                if let Some(st) = &stream {
+                let feed_t0 = Instant::now();
+                if let Some(st) = &mut stream {
                     if let Some(dn) = &mut denoiser {
                         let out = dn.run(&pending_16k);
                         if !out.is_empty() {
@@ -484,6 +737,15 @@ fn run(
                     }
                     st.drain_decode();
                 }
+                let feed_d = feed_t0.elapsed();
+                if stream.is_some() {
+                    sess_feed += feed_d;
+                    if feed_d > sess_feed_max {
+                        sess_feed_max = feed_d;
+                    }
+                    sess_chunks += 1;
+                    sess_samples += pending_16k.len();
+                }
                 pending_16k.clear();
             } else if !got_any {
                 level *= 0.85; // decay toward silence
@@ -491,19 +753,17 @@ fn run(
 
             // Endpoint accumulation: sherpa segments on long pauses; keep the
             // finished segments so nothing is lost mid-dictation.
-            if let (Some(st), Some(sess)) = (&stream, &mut session) {
-                if st.is_endpoint() {
-                    let seg = st.result_text();
+            if let (Some(st), Some(sess)) = (&mut stream, &mut session) {
+                if let Some(seg) = st.take_endpoint_segment() {
                     if !seg.trim().is_empty() {
                         if !sess.committed.is_empty() && !sess.committed.ends_with(' ') {
                             sess.committed.push(' ');
                         }
                         sess.committed.push_str(seg.trim());
                     }
-                    st.reset();
                 }
 
-                let live = st.result_text();
+                let live = st.text();
                 let full = join_segments(&sess.committed, &live);
                 if full != sess.last_emitted {
                     sess.last_emitted = full.clone();
@@ -519,7 +779,8 @@ fn run(
 
         // --- finalize ------------------------------------------------------
         if stop {
-            if let (Some(st), Some(sess)) = (stream.take(), session.take()) {
+            let fin_t0 = Instant::now();
+            if let (Some(mut st), Some(sess)) = (stream.take(), session.take()) {
                 // Give cpal's in-flight buffers a beat, then drain the tail.
                 thread::sleep(Duration::from_millis(40));
                 loop {
@@ -556,23 +817,39 @@ fn run(
                     st.accept_waveform(TARGET_SAMPLE_RATE as i32, &pending_16k);
                     pending_16k.clear();
                 }
-                // Trailing silence + input_finished, per the model's README.
-                let tail = vec![0f32; TARGET_SAMPLE_RATE as usize / 2];
-                st.accept_waveform(TARGET_SAMPLE_RATE as i32, &tail);
-                st.input_finished();
-                st.drain_decode();
-
-                let live = st.result_text();
+                // Flush the backend (sherpa: trailing silence + input_finished;
+                // tinyasr: session.finish) and take the final text.
+                let live = st.finish();
                 let full = join_segments(&sess.committed, &live);
                 let fixed = apply_replacements(full.trim(), &sess.app, &dict_entries);
+                if cfg!(debug_assertions) {
+                    let total_ms = sess_t0.map(|t| t.elapsed().as_millis()).unwrap_or(0);
+                    eprintln!(
+                        "[debug][engine] final hazır — sonlandırma {}ms, toplam {}ms, ses {:.2}s, besleme {}ms (maks {}ms, {} parça), metin {} karakter",
+                        fin_t0.elapsed().as_millis(),
+                        total_ms,
+                        sess_samples as f64 / TARGET_SAMPLE_RATE as f64,
+                        sess_feed.as_millis(),
+                        sess_feed_max.as_millis(),
+                        sess_chunks,
+                        fixed.chars().count()
+                    );
+                }
                 let _ = event_tx.send(EngineEvent::Final(fixed));
             } else {
                 // No live session — e.g. the recognizer was mid-rebuild when
                 // StartSession arrived. Still emit Final: without it the UI
                 // state machine wedges in Finalizing and every later
                 // dictation silently dies until restart.
+                if cfg!(debug_assertions) {
+                    eprintln!(
+                        "[debug][engine] final hazır (boş oturum) — sonlandırma {}ms",
+                        fin_t0.elapsed().as_millis()
+                    );
+                }
                 let _ = event_tx.send(EngineEvent::Final(String::new()));
             }
+            sess_t0 = None;
             // Enrollment harvest: enough speech accumulated → write the voice
             // profile once, use it for every future session.
             if capturing {
@@ -604,6 +881,13 @@ fn run(
         }
 
         if cancel {
+            if cfg!(debug_assertions) && sess_t0.is_some() {
+                eprintln!(
+                    "[debug][engine] oturum iptal — {}ms",
+                    sess_t0.map(|t| t.elapsed().as_millis()).unwrap_or(0)
+                );
+            }
+            sess_t0 = None;
             stream = None;
             session = None;
             pending_16k.clear();
