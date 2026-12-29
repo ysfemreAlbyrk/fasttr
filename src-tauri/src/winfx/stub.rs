@@ -11,3 +11,11 @@ pub fn glass_available() -> bool {
 }
 pub fn set_sprite(_x: f32, _y: f32, _w: f32, _h: f32, _r: f32, _o: f32, _s: f32) {}
 pub fn set_region(_x: f32, _y: f32, _w: f32, _h: f32, _r: f32, _s: f32) {}
+
+pub fn set_window_visible(w: &tauri::WebviewWindow, visible: bool) {
+    if visible {
+        let _ = w.show();
+    } else {
+        let _ = w.hide();
+    }
+}

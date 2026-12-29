@@ -78,3 +78,10 @@ pub fn set_sprite(
 pub fn set_region(x: f32, y: f32, width: f32, height: f32, radius: f32, scale: f32) {
     imp::set_region(x, y, width, height, radius, scale)
 }
+
+/// Show/hide the overlay window. Windows keeps the HWND visible and uses DWM
+/// cloak + an empty region (no ShowWindow white flash); other platforms use
+/// the regular window show/hide.
+pub fn set_window_visible(w: &tauri::WebviewWindow, visible: bool) {
+    imp::set_window_visible(w, visible)
+}

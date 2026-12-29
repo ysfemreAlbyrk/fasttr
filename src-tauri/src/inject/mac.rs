@@ -147,3 +147,34 @@ pub fn send_paste() {
 pub fn send_undo() {
     post_chord(0x06); // kVK_ANSI_Z
 }
+
+/// Direct Unicode typing via CGEventKeyboardSetUnicodeString — no clipboard.
+pub fn type_text(text: &str) {
+    let normalized = text.replace("\r\n", "\n").replace('\r', "\n");
+    let Ok(source) = CGEventSource::new(CGEventSourceStateID::HIDSystemState) else {
+        return;
+    };
+    for ch in normalized.chars() {
+        if ch == '\n' {
+            let Ok(down) = CGEvent::new_keyboard_event(source.clone(), 0x24, true) else {
+                continue;
+            };
+            down.post(CGEventTapLocation::HID);
+            if let Ok(up) = CGEvent::new_keyboard_event(source.clone(), 0x24, false) {
+                up.post(CGEventTapLocation::HID);
+            }
+        } else {
+            let s = ch.to_string();
+            let Ok(down) = CGEvent::new_keyboard_event(source.clone(), 0, true) else {
+                continue;
+            };
+            down.set_string(&s);
+            down.post(CGEventTapLocation::HID);
+            if let Ok(up) = CGEvent::new_keyboard_event(source.clone(), 0, false) {
+                up.set_string(&s);
+                up.post(CGEventTapLocation::HID);
+            }
+        }
+        std::thread::sleep(std::time::Duration::from_millis(1));
+    }
+}

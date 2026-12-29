@@ -39,6 +39,11 @@ pub struct AppConfig {
     pub sounds: bool,
     /// Restore the clipboard to its previous contents after pasting.
     pub restore_clipboard: bool,
+    /// How finalized text reaches the foreground app: "paste" (clipboard +
+    /// Ctrl+V/Cmd+V) or "type" (direct Unicode keystrokes, WhisperFlow-style;
+    /// the clipboard is never touched).
+    #[serde(default = "default_insertion_method")]
+    pub insertion_method: String,
     /// Launch at Windows startup (registry Run key).
     pub launch_at_startup: bool,
     /// Overlay accent hue in degrees (0-360) — user theming.
@@ -78,6 +83,9 @@ pub struct AppConfig {
 fn default_capsule_bg() -> String {
     "glass".to_string()
 }
+fn default_insertion_method() -> String {
+    "paste".to_string()
+}
 fn default_capsule_glow() -> bool {
     true
 }
@@ -90,6 +98,7 @@ impl Default for AppConfig {
             model: String::new(),
             sounds: true,
             restore_clipboard: true,
+            insertion_method: default_insertion_method(),
             launch_at_startup: false,
             accent_hue: 28, // warm amber
             overlay_mode: "full".to_string(),

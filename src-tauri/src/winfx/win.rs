@@ -19,12 +19,17 @@
 //! The tint, border and shadows stay in CSS — the composition layer only
 //! contributes the blur itself.
 //!
-//! Host backdrop is a Windows 11 feature. On Windows 10 the composition
-//! layer is skipped entirely: the frontend gets `glass_available() == false`
-//! and paints a clean matte capsule instead (no phantom frame, no unsupported
-//! backdrop brush). The window itself is always a bare WS_POPUP with DWM
-//! non-client rendering disabled so Windows 10 never draws its 1px frame
-//! around the transparent overlay.
+//! The composition tree is attempted on every Windows version — host
+//! backdrop is documented for Windows 11, but some Windows 10 builds expose
+//! it too. Only when the tree actually fails to build does the frontend get
+//! `glass_available() == false` and fall back to a clean matte capsule, so a
+//! failed blur never leaves unreadable translucent glass behind.
+//!
+//! The window itself is always a bare WS_POPUP with DWM non-client rendering
+//! disabled so neither Windows 10 nor 11 draws a frame around the overlay.
+//! Visibility is controlled with DWM cloak + an empty window region instead
+//! of ShowWindow: hiding and re-showing a transparent WebView2 window can
+//! flash its white pre-paint surface for a frame.
 #![cfg(target_os = "windows")]
 #![allow(non_snake_case)]
 use std::ffi::c_void;
@@ -35,7 +40,7 @@ use windows::Win32::Foundation::{HWND, RECT};
 use windows_core::BOOL;
 use windows::Win32::Graphics::Dwm::{
     DwmSetWindowAttribute, DWMNCRENDERINGPOLICY, DWMNCRP_DISABLED, DWMWA_BORDER_COLOR,
-    DWMWA_COLOR_NONE, DWMWA_NCRENDERING_POLICY, DWMWA_USE_HOSTBACKDROPBRUSH,
+    DWMWA_CLOAK, DWMWA_COLOR_NONE, DWMWA_NCRENDERING_POLICY, DWMWA_USE_HOSTBACKDROPBRUSH,
     DWMWA_WINDOW_CORNER_PREFERENCE, DWM_WINDOW_CORNER_PREFERENCE, DWMWCP_DONOTROUND,
 };
 use windows::Win32::Graphics::Gdi::{CreateRectRgn, CreateRoundRectRgn, SetWindowRgn};
@@ -162,6 +167,9 @@ static OVERLAY_HWND: std::sync::atomic::AtomicIsize =
 /// Last applied rounded-rect region (physical px) — skip redundant SetWindowRgn
 /// calls, which on Win10 can flicker/re-clip the whole window.
 static LAST_REGION: Mutex<Option<[i32; 5]>> = Mutex::new(None);
+/// True while the overlay is logically hidden (DWM-cloaked, empty region).
+static COLLAPSED: AtomicBool = AtomicBool::new(true);
+const EMPTY_REGION_KEY: [i32; 5] = [0, 0, 0, 0, 0];
 /// Windows 10+11: make the overlay a pure borderless WS_POPUP and strip the
 /// caption/window-edge styles tao re-applies on every show. Without this DWM
 /// draws a 1px frame around the transparent window on Windows 10.
@@ -270,34 +278,6 @@ pub fn ensure_click_through(w: &tauri::WebviewWindow) {
         });
     }
 }
-fn windows_build() -> u32 {
-    #[repr(C)]
-    struct OsVersionInfoW {
-        size: u32,
-        major: u32,
-        minor: u32,
-        build: u32,
-        platform: u32,
-        csd: [u16; 128],
-    }
-    type RtlGetVersionFn = unsafe extern "system" fn(*mut OsVersionInfoW) -> i32;
-    unsafe {
-        let Ok(ntdll) = GetModuleHandleW(windows::core::w!("ntdll.dll")) else {
-            return 0;
-        };
-        let Some(addr) = GetProcAddress(ntdll, windows::core::s!("RtlGetVersion")) else {
-            return 0;
-        };
-        let func: RtlGetVersionFn = std::mem::transmute(addr);
-        let mut info: OsVersionInfoW = std::mem::zeroed();
-        info.size = std::mem::size_of::<OsVersionInfoW>() as u32;
-        if func(&mut info) == 0 {
-            info.build
-        } else {
-            0
-        }
-    }
-}
 /// Whether the shaped host-backdrop blur is available on this machine.
 pub fn glass_available() -> bool {
     GLASS_OK.load(Ordering::SeqCst)
@@ -322,13 +302,6 @@ pub fn init_overlay(w: &tauri::WebviewWindow) {
             apply_overlay_styles(HWND(raw2 as *mut std::ffi::c_void));
             std::thread::sleep(std::time::Duration::from_millis(250));
         });
-    }
-    let build = windows_build();
-    if build < 22000 {
-        eprintln!(
-            "[winfx] Windows 10 (build {build}) — şekilli blur desteklenmiyor, mat kapsül kullanılacak"
-        );
-        return;
     }
     init(hwnd);
 }
@@ -441,6 +414,10 @@ fn apply_region(x: f32, y: f32, width: f32, height: f32, radius: f32, scale: f32
         return;
     }
     let hwnd = HWND(hwnd_raw as *mut c_void);
+    if COLLAPSED.load(Ordering::SeqCst) {
+        empty_region(hwnd);
+        return;
+    }
     let s = scale.max(0.5);
     unsafe {
         let mut rc = RECT::default();
@@ -479,6 +456,55 @@ fn apply_region(x: f32, y: f32, width: f32, height: f32, radius: f32, scale: f32
 /// pops stay inside the padded region, so they don't need SetWindowRgn churn.
 pub fn set_region(x: f32, y: f32, width: f32, height: f32, radius: f32, scale: f32) {
     apply_region(x, y, width, height, radius, scale);
+}
+
+fn set_cloaked(hwnd: HWND, cloaked: bool) {
+    let value: BOOL = BOOL(cloaked as i32);
+    unsafe {
+        let _ = DwmSetWindowAttribute(
+            hwnd,
+            DWMWA_CLOAK,
+            &value as *const BOOL as *const c_void,
+            std::mem::size_of::<BOOL>() as u32,
+        );
+    }
+}
+
+/// Replace the window region with an empty one (no paint, no hit-test).
+fn empty_region(hwnd: HWND) {
+    let mut last = LAST_REGION.lock().unwrap();
+    if *last == Some(EMPTY_REGION_KEY) {
+        return;
+    }
+    unsafe {
+        let rgn = CreateRectRgn(0, 0, 0, 0);
+        if !rgn.is_invalid() {
+            let _ = SetWindowRgn(hwnd, Some(rgn), false);
+            *last = Some(EMPTY_REGION_KEY);
+        }
+    }
+}
+
+/// Show/hide the overlay without ShowWindow: the window stays WS_VISIBLE and
+/// the WebView2 surface stays alive/painted, we only cloak it with DWM and
+/// collapse its region. This removes the transient white frame that appears
+/// when a transparent WebView2 window is re-shown from SW_HIDE.
+/// macOS/stub keep using the normal window show/hide path.
+pub fn set_window_visible(w: &tauri::WebviewWindow, visible: bool) {
+    let Ok(raw) = w.hwnd() else { return };
+    let hwnd = HWND(raw.0 as *mut c_void);
+    if visible {
+        COLLAPSED.store(false, Ordering::SeqCst);
+        set_cloaked(hwnd, false);
+    } else {
+        COLLAPSED.store(true, Ordering::SeqCst);
+        if let Some(b) = BACKDROP.lock().unwrap().as_mut() {
+            b.shown = false;
+            apply_sprite(b);
+        }
+        empty_region(hwnd);
+        set_cloaked(hwnd, true);
+    }
 }
 fn apply_geometry(
     b: &Backdrop,

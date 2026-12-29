@@ -35,6 +35,7 @@
 - **Ses kalibrasyonu** — 6 saniyelik kayıtla kişisel ses profili; profil yeniden oluşturulabilir/silinebilir
 - **Model yöneticisi** — STT ve izolasyon modelleri uygulama içinden Hugging Face'den indirilir
 - **Tema** — vurgu rengi (hue + beyaz/siyah), overlay modu (full/mini), pozisyon ızgarası, kapsül zemini (**Cam**: şekilli blur / **Düz**: opak) ve iç-dalga parlama (glow) anahtarı
+- **Metin ekleme yöntemi** — **Yapıştır** (pano + Ctrl/Cmd+V, isteğe bağlı pano geri yükleme) veya **Doğrudan yaz** (pano hiç dokunulmadan Unicode tuş vuruşlarıyla ekleme)
 
 <p align="center">
   <img src="docs/settings-modeller.webp" alt="modeller sayfası" width="760" />
@@ -90,7 +91,7 @@ Rust + Tauri 2.x. Üç ana iş parçacığı:
 - **audio thread** — cpal capture → ring buffer → engine
 - **engine thread** — sherpa-onnx streaming recognizer ya da TinyASR (hotwords, per-app model swap, kalibrasyon) + opsiyonel ses izolasyonu (Rust port'u: STFT + streaming KV-transformer + overlap-add)
 
-Metin enjeksiyonu panoya yaz + platform kısayolu ile yapıştırma (Windows `SendInput` Ctrl+V, macOS `CGEventPost` Cmd+V) — her uygulamada çalışır.
+Metin enjeksiyonu iki yöntemle yapılır: varsayılan **Yapıştır** panoya yazıp platform kısayoluyla yapıştırır (Windows `SendInput` Ctrl+V, macOS `CGEventPost` Cmd+V) ve istenirse eski panoyu geri yükler; **Doğrudan yaz** ise panoya hiç dokunmadan Unicode tuş vuruşları gönderir (Windows `SendInput` `KEYEVENTF_UNICODE`, macOS `CGEventKeyboardSetUnicodeString`).
 
 Windows'ta overlay penceresi hiçbir zaman giriş almaz: `WS_EX_TRANSPARENT`
 arka planda sürekli yeniden uygulanır (show yolu exstyle'ı ara ara sıfırlar)
@@ -99,10 +100,12 @@ ve `SetWindowRgn` pencerenin hit-test bölgesini kapsül silüetine kırpar —
 region ise tıklamayı sistem genelinde alta geçirir. Blur, pencere
 dikdörtgeninin tamamını bulanıklaştıran acrylic yerine
 `Windows.UI.Composition` host-backdrop brush + yuvarlak-geometri clip ile
-kapsülün şeklini birebir takip eder. Host-backdrop Windows 11'e özgüdür;
-Windows 10'da pencere çerçevesiz `WS_POPUP` + `DWMNCRP_DISABLED` ve 2 px
-içeriden kırpılmış bölgeyle tamamen çerçevesiz kalır, kapsül de bulanıklaşma
-olmadan opak mat zeminle çizilir.
+kapsülün şeklini birebir takip eder. Windows 10'da da aynı yol denenir; blur
+ancak composition ağacı gerçekten kurulamazsa devre dışı kalır ve kapsül
+otomatik olarak mat zeminle çizilir. Overlay penceresi her sürümde çerçevesiz
+`WS_POPUP` + `DWMNCRP_DISABLED` ve 2 px içeriden kırpılmış bölgeyle tamamen
+çerçevesiz kalır; görünürlük `ShowWindow` yerine DWM cloak + boş region ile
+yönetilir, böylece WebView2'nin ilk boyama beyazlığı hiç görünmez.
 
 ## Gizlilik
 

@@ -11,6 +11,7 @@
     model: '',
     sounds: true,
     restore_clipboard: false,
+    insertion_method: 'paste',
     launch_at_startup: false,
     accent_hue: 28,
     overlay_mode: 'full',
@@ -166,6 +167,9 @@
     });
     document.querySelectorAll('#bg-seg .seg-btn').forEach((btn) => {
       btn.classList.toggle('on', btn.dataset.bg === (config.capsule_bg || 'glass'));
+    });
+    document.querySelectorAll('#ins-seg .seg-btn').forEach((btn) => {
+      btn.classList.toggle('on', btn.dataset.ins === (config.insertion_method || 'paste'));
     });
   }
 
@@ -1372,6 +1376,14 @@
     document.querySelectorAll('#bg-seg .seg-btn').forEach((btn) => {
       btn.addEventListener('click', () => {
         config.capsule_bg = btn.dataset.bg;
+        renderMode();
+        save();
+      });
+    });
+
+    document.querySelectorAll('#ins-seg .seg-btn').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        config.insertion_method = btn.dataset.ins;
         renderMode();
         save();
       });

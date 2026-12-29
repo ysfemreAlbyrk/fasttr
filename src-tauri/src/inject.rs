@@ -46,7 +46,17 @@ pub fn paste_text(text: &str, restore: bool) {
     }
 }
 
-/// Platform paste shortcut: Ctrl+V on Windows, Cmd+V on macOS.
+/// Type `text` directly as Unicode keystrokes (no clipboard involvement).
+/// WhisperFlow-style insertion for apps where pasting is blocked or when the
+/// clipboard must not be touched at all.
+pub fn type_text(text: &str) {
+    if text.is_empty() {
+        return;
+    }
+    imp::type_text(text);
+}
+
+/// Platform undo shortcut: Ctrl+Z on Windows, Cmd+Z on macOS.
 pub fn send_ctrl_z() {
     imp::send_undo();
 }

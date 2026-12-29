@@ -93,15 +93,11 @@ fn main() {
             // --- overlay window ------------------------------------------
             build_overlay_window(&app_handle);
             build_tray(&app_handle)?;
-            if idle_overlay_visible(&config) {
-                let mini = config.overlay_mode == "mini";
-                place_overlay(&app_handle, mini);
-                let (w, h) = mode_window_size(mini);
-                rough_shape(&app_handle, w, h, mini);
-                if let Some(w) = overlay_window(&app_handle) {
-                    let _ = w.show();
-                }
-            }
+            // Position the (currently cloaked) overlay on its monitor now so
+            // the first reveal is already in the right spot; the frontend
+            // calls cmd_overlay_ready once booted and decides whether to show.
+            let mini = config.overlay_mode == "mini";
+            place_overlay(&app_handle, mini);
             // --- audio capture --------------------------------------------
             let mic = config.microphone.clone();
             match audio::start_capture(if mic.is_empty() { None } else { Some(&mic) }) {
@@ -137,6 +133,7 @@ fn main() {
             cmd_list_models,
             cmd_vk_label_list,
             cmd_overlay_resize,
+            cmd_overlay_ready,
             cmd_glass_available,
             cmd_enrollment_status,
             cmd_history,
@@ -396,11 +393,11 @@ fn begin_recording(app: &AppHandle, shared: &Arc<Shared>) {
     // spot; the frontend refines the size once it measures the capsule.
     let mini = shared.config.lock().overlay_mode == "mini";
     place_overlay(app, mini);
-    let (w, h) = mode_window_size(mini);
-    rough_shape(app, w, h, mini);
     winfx::set_opacity(1.0);
     winfx::set_visible(true);
     show_overlay(app);
+    let (w, h) = mode_window_size(mini);
+    rough_shape(app, w, h, mini);
     emit_overlay(app, "fasttr://state", "listening".to_string());
     emit_overlay(app, "fasttr://partial", String::new());
     let fg = platform::foreground_app();
@@ -513,7 +510,10 @@ fn handle_final(app: &AppHandle, shared: &Arc<Shared>, text: String) {
         });
         return;
     }
-    let restore = shared.config.lock().restore_clipboard;
+    let (restore, insertion_method) = {
+        let c = shared.config.lock();
+        (c.restore_clipboard, c.insertion_method.clone())
+    };
     let session_app = shared.session_app.lock().clone();
     log_history(&session_app, &text);
     if session_app == "fasttr.exe" {
@@ -531,7 +531,11 @@ fn handle_final(app: &AppHandle, shared: &Arc<Shared>, text: String) {
     let app = app.clone();
     let shared = shared.clone();
     thread::spawn(move || {
-        inject::paste_text(&text, restore);
+        if insertion_method == "type" {
+            inject::type_text(&text);
+        } else {
+            inject::paste_text(&text, restore);
+        }
         if shared.config.lock().sounds {
             sounds::play_done();
         }
@@ -575,6 +579,9 @@ fn build_overlay_window(app: &AppHandle) {
     let win = WebviewWindowBuilder::new(app, "overlay", WebviewUrl::App("index.html".into()))
         .title("fasttr")
         .transparent(true)
+        // DirectComposition-backed surface: avoids the white pre-paint flash
+        // on a transparent Windows WebView2 window (Tauri docs recommend this).
+        .no_redirection_bitmap(true)
         .decorations(false)
         .always_on_top(true)
         .skip_taskbar(true)
@@ -592,6 +599,11 @@ fn build_overlay_window(app: &AppHandle) {
             .map(|s| s.config.lock().capsule_bg != "solid")
             .unwrap_or(true);
         winfx::set_glass(glass);
+        // Show once while DWM-cloaked so WebView2 boots and paints its
+        // transparent surface; the window is never hidden/re-shown again.
+        winfx::set_window_visible(&win, false);
+        let _ = win.show();
+        winfx::ensure_click_through(&win);
     }
 }
 fn overlay_window(app: &AppHandle) -> Option<tauri::WebviewWindow> {
@@ -599,11 +611,37 @@ fn overlay_window(app: &AppHandle) -> Option<tauri::WebviewWindow> {
 }
 fn show_overlay(app: &AppHandle) {
     if let Some(w) = overlay_window(app) {
-        let _ = w.show();
-        // show() can rewrite GWL_EXSTYLE — re-assert click-through now,
+        // Windows: uncloak (the HWND stays visible; no ShowWindow white flash).
+        winfx::set_window_visible(&w, true);
+        // The show path can rewrite styles — re-assert click-through now,
         // the background loop keeps it asserted afterwards.
         winfx::ensure_click_through(&w);
     }
+}
+/// Frontend boot finished (DOM painted, initial mode/state applied). Reveal
+/// the cloaked overlay if it should be visible while idle; otherwise leave it
+/// cloaked until the first dictation. Also establishes the initial window
+/// region once the frontend has measured the capsule.
+#[tauri::command]
+fn cmd_overlay_ready(app: AppHandle, shared: tauri::State<'_, Arc<Shared>>) {
+    let idle = matches!(*shared.state.lock(), RecState::Idle);
+    let (show, mini) = {
+        let c = shared.config.lock();
+        (
+            !idle || idle_overlay_visible(&c),
+            c.overlay_mode == "mini",
+        )
+    };
+    if !show {
+        return;
+    }
+    place_overlay(&app, mini);
+    if let Some(w) = overlay_window(&app) {
+        winfx::set_window_visible(&w, true);
+        winfx::ensure_click_through(&w);
+    }
+    let (ww, wh) = mode_window_size(mini);
+    rough_shape(&app, ww, wh, mini);
 }
 fn idle_overlay_visible(config: &AppConfig) -> bool {
     match config.overlay_idle_visibility.as_str() {
@@ -652,7 +690,9 @@ fn hide_overlay(app: &AppHandle, shared: &Arc<Shared>) {
             return;
         }
         if let Some(w) = overlay_window(&app) {
-            let _ = w.hide();
+            // Windows: cloak + empty region instead of ShowWindow(SW_HIDE),
+            // so the next reveal can't flash the WebView2 white surface.
+            winfx::set_window_visible(&w, false);
         }
     });
 }
@@ -823,14 +863,15 @@ fn cmd_set_config(
     if config.overlay_mode != old_mode || config.overlay_idle_visibility != old_idle_visibility {
         let mini_now = config.overlay_mode == "mini";
         place_overlay(&app, mini_now);
-        let (w, h) = mode_window_size(mini_now);
-        rough_shape(&app, w, h, mini_now);
         if let Some(w) = overlay_window(&app) {
             let idle = matches!(*shared.state.lock(), RecState::Idle);
             if !idle || idle_overlay_visible(&config) {
-                let _ = w.show();
+                winfx::set_window_visible(&w, true);
+                winfx::ensure_click_through(&w);
+                let (ww, wh) = mode_window_size(mini_now);
+                rough_shape(&app, ww, wh, mini_now);
             } else {
-                let _ = w.hide();
+                winfx::set_window_visible(&w, false);
             }
         }
     }

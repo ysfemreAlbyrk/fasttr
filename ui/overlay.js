@@ -655,6 +655,14 @@
     // initial measurement once fonts/layout settle
     setTimeout(measureAndReport, 250);
     setTimeout(measureAndReport, 900);
+
+    // The native window stays DWM-cloaked until the DOM has actually painted
+    // its transparent capsule here — revealing it earlier flashes WebView2's
+    // white pre-paint surface. Two rAFs guarantee at least one composited
+    // frame, then a forced region report sizes the window before uncloaking.
+    await new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve)));
+    measureAndReport(true);
+    try { await core.invoke('cmd_overlay_ready'); } catch (e) { /* ignore */ }
   }
 
   if (document.readyState === 'loading') {
